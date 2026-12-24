@@ -1,0 +1,93 @@
+name: linux binary
+
+on:
+  push:
+    branches:
+      - feat/linux-cli-binary
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  # the C dependencies must be compiled against musl too
+  CC_x86_64_unknown_linux_musl: musl-gcc
+  TARGET: x86_64-unknown-linux-musl
+  BIN: target/x86_64-unknown-linux-musl/release/monty
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      # no release versioning, see https://github.com/dtolnay/rust-toolchain/issues/180
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-musl
+
+      - name: Build the CLI
+        run: cargo build --release --locked --target "$TARGET" -p monty-runtime
+
+      - name: Test on the shipped target
+        env:
+          MONTY_FS_SOAK: '1'
+        run: cargo test --locked --target "$TARGET" -p monty -p monty-fs -p monty-types -p monty-runtime
+
+      # a static-pie binary still has a dynamic section, so check for what would need the host's libc
+      - name: Check the binary is static
+        run: |
+          headers="$(readelf --wide --program-headers --dynamic "$BIN")"
+          echo "$headers"
+          if grep -E 'INTERP|\(NEEDED\)' <<< "$headers"; then
+            echo 'the binary is not static'
+            exit 1
+          fi
+
+      - name: Smoke test
+        run: python3 scripts/smoke_linux_binary.py "$BIN"
+
+      - name: Run on an old glibc
+        run: |
+          work="$(mktemp -d)"
+          mkdir "$work/data"
+          cp "$BIN" "$work/monty"
+          echo '{"name": "héllo 中文", "n": 41}' > "$work/data/doc.json"
+          cat > "$work/script.py" << 'EOF'
+          import json
+
+          doc = json.loads(open('/data/doc.json').read())
+          doc['n'] += 1
+          print(json.dumps(doc, ensure_ascii=False))
+          EOF
+          output="$(docker run --rm --network none -v "$work:/work:ro" centos:7 \
+            /work/monty --max-memory 1GB --max-turn-duration 60 -m /work/data::/data::ro /work/script.py)"
+          echo "$output"
+          test "$output" = '{"name": "héllo 中文", "n": 42}'
+
+      - name: Stage the binary
+        run: |
+          mkdir dist
+          cp "$BIN" dist/monty
+          cd dist
+          sha256sum monty > monty.sha256
+          sha256sum -c monty.sha256
+          cat monty.sha256
+          echo "sha256: \`$(cat monty.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: monty-linux-x86_64
+          path: dist/
+          if-no-files-found: error
