@@ -479,6 +479,7 @@ pub(crate) fn class_namespace(args: ArgValues, vm: &mut VM<'_>) -> RunResult<Val
                 | Type::NamedTuple
                 | Type::DefaultDict
                 | Type::Counter
+                | Type::OrderedDict
                 | Type::DecimalSignalDict
                 | Type::GenericAlias
                 | Type::Union

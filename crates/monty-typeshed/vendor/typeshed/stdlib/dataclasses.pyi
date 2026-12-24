@@ -17,6 +17,7 @@ __all__ = [
     "FrozenInstanceError",
     "MISSING",
     "is_dataclass",
+    "asdict",
 ]
 
 _DataclassT = TypeVar("_DataclassT", bound=DataclassInstance)

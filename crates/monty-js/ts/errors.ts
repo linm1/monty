@@ -438,6 +438,7 @@ export const PYTHON_EXC_NAMES: ReadonlySet<string> = new Set([
   'binascii.Error',
   'binascii.Incomplete',
   'statistics.StatisticsError',
+  'struct.error',
   '_csv.Error',
   'decimal.DecimalException',
   'decimal.Clamped',

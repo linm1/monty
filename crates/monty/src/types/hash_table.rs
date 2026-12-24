@@ -404,6 +404,19 @@ impl<E: TableEntry> PyHashTable<E> {
         Some(self.tombstone_at(slot))
     }
 
+    /// Tombstones and returns the first live entry, if any.
+    ///
+    /// Leading tombstones are compacted once they outnumber the entries after
+    /// them, so draining a table from the front stays linear overall.
+    pub(crate) fn pop_first(&mut self) -> Option<E> {
+        let slot = self.entries.iter().position(E::is_live)?;
+        let entry = self.tombstone_at(slot);
+        if slot > 32 && slot * 2 > self.entries.len() {
+            self.compact();
+        }
+        Some(entry)
+    }
+
     /// Takes every live entry out, leaving the table empty.
     ///
     /// The entries are returned rather than dropped because they own heap

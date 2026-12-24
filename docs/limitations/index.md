@@ -35,7 +35,7 @@ For compilation and runtime limits, see [resource limits](../resource-limits.md)
     unary `+`/`-`/`~`, binary arithmetic and reflected operators, class variables, nested classes, multiple inheritance,
     and `super()` including the zero-argument form (see [classes.md](classes.md#inheritance))
 - `@dataclass`, with the `eq=` and `frozen=` options only (every other option raises `NotImplementedError`),
-    `field()` (with `default=...` / `default_factory=...`) and `__post_init__`, but no `fields()` or `asdict()`, plus host
+    `field()` (with `default=...` / `default_factory=...`) and `__post_init__`, `asdict()`, but no `fields()`, plus host
     class instances passed in and out (and host classes the sandbox may instantiate when granted)
 - Mutable `bytearray` buffers; see [builtins.md](builtins.md#bytearray) for unsupported operations
 - List, dict and set comprehensions
@@ -132,6 +132,7 @@ The following modules are present.
 | `stat`          | [modules.md](modules.md#vendored-cpython-modules) |
 | `statistics`    | [statistics.md](statistics.md)                    |
 | `string`        | [string.md](string.md)                            |
+| `struct`        | [struct.md](struct.md)                            |
 | `sys`           | [sys.md](sys.md)                                  |
 | `textwrap`      | [modules.md](modules.md#vendored-cpython-modules) |
 | `this`          | [modules.md](modules.md#vendored-cpython-modules) |
@@ -148,7 +149,7 @@ Many of these modules implement a subset of their CPython API.
 `tomllib` implements all its public names.
 Absent names raise `AttributeError` at runtime and generally fail type checking too.
 
-Notably absent: `enum`, `contextlib`, `struct`,
+Notably absent: `enum`, `contextlib`,
 `inspect`, `logging`, `traceback`, `uuid`, `urllib`.
 Some of those are absent by design — `socket`, `subprocess`, `multiprocessing`, `threading` and `ctypes` would breach
 the sandbox — and others are simply not implemented yet.

@@ -282,6 +282,7 @@ pub const SANDBOX_MODULE_NAMES: &[&str] = &[
     "stat",
     "statistics",
     "string",
+    "struct",
     "sys",
     "textwrap",
     "this",

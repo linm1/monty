@@ -76,7 +76,7 @@ IMPLEMENTED = [
             'z85encode',
         ],
     ),
-    ('collections', collections, ['Counter', 'defaultdict', 'deque', 'namedtuple']),
+    ('collections', collections, ['Counter', 'OrderedDict', 'defaultdict', 'deque', 'namedtuple']),
     ('copy', copy, ['copy', 'deepcopy']),
     (
         'csv',
@@ -102,7 +102,7 @@ IMPLEMENTED = [
             'writer',
         ],
     ),
-    ('dataclasses', dataclasses, ['FrozenInstanceError', 'MISSING', 'dataclass', 'field', 'is_dataclass']),
+    ('dataclasses', dataclasses, ['FrozenInstanceError', 'MISSING', 'asdict', 'dataclass', 'field', 'is_dataclass']),
     ('datetime', datetime, ['date', 'datetime', 'time', 'timedelta', 'timezone']),
     ('fnmatch', fnmatch, ['filter', 'filterfalse', 'fnmatch', 'fnmatchcase', 'translate']),
     ('functools', functools, ['cache', 'lru_cache', 'partial', 'reduce']),

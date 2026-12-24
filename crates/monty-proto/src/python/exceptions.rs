@@ -113,6 +113,15 @@ pub fn exc_monty_to_py(py: Python<'_>, mut exc: MontyException) -> PyErr {
                 exceptions::PyValueError::new_err(msg)
             }
         }
+        ExcType::StructError => {
+            if let Ok(struct_error) = get_struct_error(py)
+                && let Ok(exc_instance) = struct_error.call1((PyString::new(py, &msg),))
+            {
+                PyErr::from_value(exc_instance)
+            } else {
+                exceptions::PyException::new_err(msg)
+            }
+        }
         ExcType::StatisticsError => {
             if let Ok(statistics_error) = get_statistics_error(py)
                 && let Ok(exc_instance) = statistics_error.call1((PyString::new(py, &msg),))
@@ -441,6 +450,8 @@ fn py_err_to_exc_type(exc: &Bound<'_, exceptions::PyBaseException>) -> ExcType {
         // `binascii.Error` it has no hierarchy branch to sit under
         } else if is_binascii_incomplete(exc) {
             ExcType::BinasciiIncomplete
+        } else if is_struct_error(exc) {
+            ExcType::StructError
         // LookupError hierarchy
         } else if exceptions::PyLookupError::type_check(exc) {
             if exceptions::PyKeyError::type_check(exc) {
@@ -605,6 +616,21 @@ fn is_statistics_error(exc: &Bound<'_, exceptions::PyBaseException>) -> bool {
 fn get_statistics_error(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
     static STATISTICS_ERROR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
     STATISTICS_ERROR.import(py, "statistics", "StatisticsError")
+}
+
+/// Checks if an exception is a `struct.error` (a stdlib class, looked up lazily and cached).
+fn is_struct_error(exc: &Bound<'_, exceptions::PyBaseException>) -> bool {
+    if let Ok(struct_error_cls) = get_struct_error(exc.py()) {
+        exc.is_instance(struct_error_cls).unwrap_or(false)
+    } else {
+        false
+    }
+}
+
+/// Returns the cached `struct.error` class, a direct `Exception` subclass.
+fn get_struct_error(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
+    static STRUCT_ERROR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+    STRUCT_ERROR.import(py, "struct", "error")
 }
 
 /// Checks if an exception is a `binascii.Incomplete`, which hangs off

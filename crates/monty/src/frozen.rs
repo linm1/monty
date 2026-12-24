@@ -14,7 +14,7 @@ use crate::{
     bytecode::{CallResult, Compiler, VM, compile_iteration_catcher},
     exception_private::RunResult,
     intern::{CompileInterns, FunctionId, Interns},
-    modules::{collections, functools, re, typing},
+    modules::{collections, dataclasses, functools, re, typing},
     name_map::NameMap,
     parse::parse_with_interner,
     prepare::prepare_with_existing_names,
@@ -65,6 +65,9 @@ pub(crate) enum FrozenFunction {
     /// Initialise a defaultdict from a suspendable pair iterator.
     #[serde(rename = "collections.defaultdict")]
     DefaultDict,
+    /// Convert one value of a dataclass instance for `dataclasses.asdict`.
+    #[serde(rename = "dataclasses._asdict_inner")]
+    Asdict,
     /// Validate the result of a suspendable user `__iter__` method.
     #[serde(rename = "builtins.iter")]
     Iter,
@@ -181,6 +184,7 @@ impl FrozenFunction {
             Self::Counter => collections::COUNTER_SOURCE,
             Self::DefaultDict => collections::DEFAULTDICT_SOURCE,
             Self::FrozenSet => set::FROZENSET_SOURCE,
+            Self::Asdict => dataclasses::ASDICT_SOURCE,
             Self::LruCacheMiss => lru_cache::CACHE_MISS_SOURCE,
             Self::NextDefault => next::NEXT_DEFAULT_SOURCE,
             Self::Len => truthiness::LEN_SOURCE,

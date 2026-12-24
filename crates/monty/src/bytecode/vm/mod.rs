@@ -2361,9 +2361,12 @@ impl<'h> VM<'h> {
                 callable,
                 args,
             })) => return self.resume_load_then_call(file_id, callable, args, value),
-            Some(PendingEffect::Post(PostConversionEffect::OpenName { name, newline })) => {
-                apply_open_name(name, newline, value, self)
-            }
+            Some(PendingEffect::Post(PostConversionEffect::OpenName {
+                name,
+                newline,
+                encoding,
+                errors,
+            })) => apply_open_name(name, newline, encoding, errors, value, self),
             Some(PendingEffect::Post(PostConversionEffect::SeedRandom { target, retry })) => {
                 // The retried draw can call Python before `run_external`.
                 self.heap.tracker().on_execution_start();

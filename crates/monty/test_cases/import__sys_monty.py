@@ -95,6 +95,7 @@ assert tuple(name for name in sys.builtin_module_names if name != 'gc') == (
     'random',
     're',
     'statistics',
+    'struct',
     'sys',
     'time',
     'tomllib',

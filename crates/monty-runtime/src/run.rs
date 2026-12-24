@@ -25,7 +25,7 @@ use monty::{
     MontyRepl, MontyRun, ReplContinuationMode, ReplProgress, RunProgress, detect_repl_continuation_mode,
     type_check_nesting_exception,
 };
-use monty_fs::{MountCallOutcome, MountMode, MountTable, OverlayState};
+use monty_fs::{DEFAULT_MEMORY_USAGE_LIMIT, Mount, MountCallOutcome, MountMode, MountTable, OverlayState};
 use monty_type_checking::{SourceFile, TypeCheckContext, TypeChecker, resolve_import_files};
 use monty_types::{
     CallArgs, CompileOptions, DEFAULT_MAX_SUSPENSIONS, ExcType, ExtFunctionResult, ImportArgs, ModuleFile,
@@ -114,7 +114,7 @@ fn run_cli(cli: Cli) -> ExitCode {
     monty_alloc::set_hard_limit(hard_memory_limit).expect("monty-runtime must install LimitedAllocator globally");
 
     // Build mount table early to fail fast on bad -m args.
-    let (mounts, first_mount) = match build_mount_table(&cli.mounts) {
+    let (mounts, first_mount) = match build_mount_table(&cli.mounts, limits.max_memory) {
         Ok(Some((mt, first_mount))) => (Some(mt), Some(first_mount)),
         Ok(None) => (None, None),
         Err(err) => {
@@ -805,17 +805,23 @@ fn resolve_external_call(function_name: &str, args: &CallArgs) -> Result<MontyOb
 ///
 /// Returns `None` if no mounts were specified. Fails early with a descriptive
 /// error if any mount spec is malformed or the host path doesn't exist.
-fn build_mount_table(mount_args: &[String]) -> Result<Option<(MountTable, String)>, String> {
+///
+/// A `--max-memory` above the default mount memory limit raises that limit too:
+/// the user has allowed that much memory, so a file that fits should be readable.
+fn build_mount_table(mount_args: &[String], max_memory: Option<usize>) -> Result<Option<(MountTable, String)>, String> {
     if mount_args.is_empty() {
         return Ok(None);
     }
 
+    let memory_usage_limit = max_memory
+        .map_or(DEFAULT_MEMORY_USAGE_LIMIT, |bytes| bytes as u64)
+        .max(DEFAULT_MEMORY_USAGE_LIMIT);
     let mut table = MountTable::new();
     let mut first_virtual_path = None;
     for arg in mount_args {
         let (host_path, virtual_path, mode, write_bytes_limit) = parse_mount(arg)?;
-        table
-            .mount(&virtual_path, &host_path, mode, write_bytes_limit)
+        Mount::new(&virtual_path, &host_path, mode, write_bytes_limit)
+            .and_then(|mount| table.push_mount(mount.with_memory_usage_limit(memory_usage_limit)))
             .map_err(|e| format!("mount {arg}: {e}"))?;
         first_virtual_path.get_or_insert(virtual_path);
     }

@@ -52,6 +52,7 @@ shlex: 3.0-
 stat: 3.0-
 statistics: 3.4-
 string: 3.0-
+struct: 3.0-
 sys: 3.0-
 textwrap: 3.0-
 this: 3.0-

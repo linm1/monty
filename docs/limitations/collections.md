@@ -1,19 +1,19 @@
 # `collections` module
 
-`deque`, `namedtuple`, `defaultdict`, and `Counter` are implemented and
+`deque`, `namedtuple`, `defaultdict`, `OrderedDict`, and `Counter` are implemented and
 feature-complete against CPython 3.14 apart from the divergences below. The
 exact supported surface is pinned by the narrowed typeshed stub and
-`crates/monty/tests/collections.rs`. `defaultdict` and `Counter` are exposed as
+`crates/monty/tests/collections.rs`. `defaultdict`, `OrderedDict` and `Counter` are exposed as
 the type objects themselves (like `deque`), so `type(d) is defaultdict` and
 `isinstance(c, Counter)` hold.
 
 ## Not implemented
 
-`OrderedDict`, `ChainMap`, `UserDict`, `UserList`, `UserString`, and the
+`ChainMap`, `UserDict`, `UserList`, `UserString`, and the
 `collections.abc` submodule. Importing one raises
-`ImportError: cannot import name 'OrderedDict' from 'collections' (unknown location)` (or `AttributeError`
+`ImportError: cannot import name 'ChainMap' from 'collections' (unknown location)` (or `AttributeError`
 as an attribute); `import collections.abc` raises `ModuleNotFoundError`. The
-narrowed typeshed stub makes `from collections import OrderedDict` a type error
+narrowed typeshed stub makes `from collections import ChainMap` a type error
 too, rather than something that type-checks and then fails at runtime.
 
 ## `deque`
@@ -57,6 +57,14 @@ divergences. `repr(Point)` is `<class 'Point'>` where CPython gives
     Other synchronous callbacks, such as the `key=` of `sorted`/`min`/`max` and `__repr__`, have the same restriction.
 - **Crosses the host boundary as a plain `dict`**: the `default_factory` is a
     function and cannot cross, so sending the dict back yields a plain `dict`.
+
+## `OrderedDict`
+
+- **The constructor consumes its source synchronously**, so a generator or iterator that calls an external or `os`
+    function raises `NotImplementedError`; build a `dict` first.
+- **`move_to_end(key, last=False)` is linear in the length**, where CPython relinks one node.
+- **No instance attributes**: `d.x = 1` raises `AttributeError`.
+- **Crosses the host boundary as a plain `dict`.**
 
 ## `Counter`
 

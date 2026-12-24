@@ -180,6 +180,24 @@ fn mount_write_limit_is_enforced_from_cli_spec() {
     );
 }
 
+/// The default mount memory limit applies unless `--max-memory` allows more.
+#[test]
+fn max_memory_raises_the_mount_memory_limit() {
+    let host_dir = TempDir::new().expect("tempdir should be created");
+    fs::write(host_dir.path().join("big.log"), vec![b'x'; 60_000_000]).expect("file should be written");
+    let mount = format!("{}::/mnt", host_dir.path().display());
+    let code = "assert len(open('/mnt/big.log').read()) == 60_000_000";
+
+    let refused = "MemoryError: mount memory usage limit of 50 MB exceeded";
+    for args in [&[][..], &["--max-memory", "10MB"]] {
+        let (success, stderr) = run_monty(&[&["-m", &mount, "-c", code], args].concat());
+        assert!(!success);
+        assert_eq!(stderr.lines().last(), Some(refused));
+    }
+    let (success, stderr) = run_monty(&["-m", &mount, "--max-memory", "200MB", "-c", code]);
+    assert!(success, "{stderr}");
+}
+
 #[test]
 fn invalid_write_limit_is_rejected_during_mount_parsing() {
     let script_dir = script_dir("1\n");

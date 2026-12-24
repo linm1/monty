@@ -27,19 +27,24 @@ A later operation can fail if the file was removed or its permissions changed af
 
 ## `open()` arguments
 
-Only `file`, `mode` and `newline` are honored. The other five arguments
-(`buffering`, `encoding`, `errors`, `closefd`, `opener`) must be
+`file`, `mode`, `encoding`, `errors` and `newline` are honored. The other three arguments
+(`buffering`, `closefd`, `opener`) must be
 at their CPython defaults; passing any non-default value raises
 `TypeError: '<name>' argument is not yet supported`.
 
-Two exceptions:
+### `encoding` and `errors`
 
-- `encoding="utf-8"` (any case, also `"utf8"`) is accepted as a documented
-    no-op because Monty already uses UTF-8 for all text I/O.
-- `encoding="locale"` also reads UTF-8 in Monty; CPython uses the host's locale encoding.
-- A wrong *type* for `encoding`/`errors`/`newline` (e.g. `encoding=123`)
-    raises a typed `TypeError: open() argument '<name>' must be str or None, not <type>` rather than the generic "not
-    yet supported" message.
+- `encoding` accepts the [supported codecs](encoding.md#supported-codecs); any other name, including `cp1252`, raises
+    `LookupError: unknown encoding: {name}`.
+- `encoding=None` and `encoding="locale"` use UTF-8; CPython uses the host's locale encoding when UTF-8 mode is
+    disabled.
+- `errors` accepts CPython's built-in handlers, with the [decode restrictions](encoding.md#error-handlers) on
+    `surrogateescape` and `surrogatepass`.
+- `file.encoding` is `'utf-8'` for every spelling of strict UTF-8, where CPython keeps the string as passed.
+- A failed decode or encode raises for the whole file or `write()` call.
+    CPython decodes in chunks, so it can return text that precedes the bad byte.
+- Mode `a` with the bare `utf-16` or `utf-32` codecs raises `NotImplementedError` on `write()`.
+    Use the `-le` or `-be` codec, which never writes a byte order mark.
 
 Bytes paths are accepted but decoded as **strict** UTF-8, not via CPython's
 `os.fsdecode` / PEP 383 `surrogateescape` behavior. A non-UTF-8 bytes path
@@ -80,14 +85,14 @@ methods and attributes are:
 - `__enter__()` / `__exit__()` — `with open(...) as f:` works; see
     [with.md](with.md) for the shared protocol divergences.
 - `name`, `mode`, `closed` attributes.
-- `encoding` attribute on text files (always `"utf-8"`).
+- `encoding` attribute on text files.
 
 `open('data.txt').name` is `'data.txt'`, matching the supplied filename rather than the absolute path sent to the host.
 Bytes filenames remain bytes, and `Path.open()` uses the path's string spelling.
 Subsequent reads and writes still target the file opened originally, even after `os.chdir()`.
 
 Everything else raises `AttributeError`, including: `truncate()`,
-`fileno()`, `isatty()`, `detach()`, `buffer`, `raw` and `newlines`.
+`fileno()`, `isatty()`, `detach()`, `buffer`, `errors`, `raw` and `newlines`.
 
 ## Behavioural divergences
 
@@ -155,8 +160,8 @@ Everything else raises `AttributeError`, including: `truncate()`,
 - In binary mode, `write()` accepts only `bytes` and `bytearray`. Other arguments raise
     `TypeError: a bytes-like object is required, not '<type>'`. CPython also accepts other buffer objects,
     including `memoryview` and `array.array`.
-- Text reads decode the whole file as UTF-8 with no error handlers; newline handling
-    follows the `newline` argument (see above).
+- Text reads decode the whole file at once (see [`encoding` and `errors`](#encoding-and-errors)).
+- `tell()` on a text file written with an `encoding` other than strict UTF-8 counts bytes, as in CPython.
 - `io.UnsupportedOperation` (raised by `read()` on `'w'` files, `write()`
     on `'r'` files, etc.) inherits from both `OSError` and `ValueError` for
     catch purposes, so `except OSError:` and `except ValueError:` both work as

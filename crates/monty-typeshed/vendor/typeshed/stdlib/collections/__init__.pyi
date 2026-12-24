@@ -1,8 +1,8 @@
 # Based on python/typeshed's `stdlib/collections/__init__.pyi`, stripped down to
 # the members Monty actually implements at runtime: `deque`, `Counter`,
-# `defaultdict`, and `namedtuple`. `OrderedDict`, `ChainMap`, and the
+# `defaultdict`, `OrderedDict`, and `namedtuple`. `ChainMap` and the
 # `UserDict` / `UserList` / `UserString` wrappers are intentionally omitted so
-# `from collections import OrderedDict` is a type error rather than passing the
+# `from collections import ChainMap` is a type error rather than passing the
 # type checker and then failing at runtime. See `limitations/collections.md`.
 #
 # The kept signatures are copied verbatim from upstream typeshed; only the
@@ -26,6 +26,7 @@ else:
 
 __all__ = [
     'Counter',
+    'OrderedDict',
     'defaultdict',
     'deque',
     'namedtuple',
@@ -155,6 +156,12 @@ class Counter(dict[_T, int], Generic[_T]):
     def __ior__(self, other: SupportsItems[_T, int]) -> Self: ...  # type: ignore[override,misc]
     if sys.version_info >= (3, 15):
         def __ixor__(self, other: Counter[_T]) -> Self: ...  # type: ignore[misc]
+
+@disjoint_base
+class OrderedDict(dict[_KT, _VT]):
+    def popitem(self, last: bool = True) -> tuple[_KT, _VT]: ...
+    def move_to_end(self, key: _KT, last: bool = True) -> None: ...
+    def copy(self) -> Self: ...
 
 @disjoint_base
 class defaultdict(dict[_KT, _VT]):

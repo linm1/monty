@@ -2128,7 +2128,7 @@ pub(crate) trait ExcTypeExt: Sized {
                 | Type::Deque
                 | Type::Counter,
             ) => None,
-            Some(Type::Dict | Type::DefaultDict) => Some(SimpleException::new_msg(
+            Some(Type::Dict | Type::DefaultDict | Type::OrderedDict) => Some(SimpleException::new_msg(
                 ExcType::TypeError,
                 format!("{} is not a sequence", value.py_type_name(vm)),
             )),
@@ -2632,6 +2632,12 @@ pub(crate) trait ExcTypeExt: Sized {
     #[must_use]
     fn key_error_popitem_empty_dict() -> RunError {
         SimpleException::new_msg(ExcType::KeyError, "'popitem(): dictionary is empty'").into()
+    }
+
+    /// The `KeyError` for `popitem()` on an empty `OrderedDict`.
+    #[must_use]
+    fn key_error_popitem_empty_ordered_dict() -> RunError {
+        SimpleException::new_msg(ExcType::KeyError, "dictionary is empty").into()
     }
 
     /// Creates a LookupError for unknown encoding.
