@@ -411,10 +411,20 @@ impl<E: TableEntry> PyHashTable<E> {
     pub(crate) fn pop_first(&mut self) -> Option<E> {
         let slot = self.entries.iter().position(E::is_live)?;
         let entry = self.tombstone_at(slot);
-        if slot >= COMPACT_MIN_SLOTS && slot * slot > self.entries.len() {
+        if slot >= COMPACT_MIN_SLOTS && slot > self.entries.len() / slot {
             self.compact();
         }
         Some(entry)
+    }
+
+    /// Whether the entry at `slot` is the last live one, or the first if `last` is false.
+    pub(crate) fn is_at_end(&self, slot: &Slot, last: bool) -> bool {
+        let end = if last {
+            self.entries.iter().rposition(E::is_live)
+        } else {
+            self.entries.iter().position(E::is_live)
+        };
+        end == Some(slot.0)
     }
 
     /// Moves the entry at `slot` before all others, renumbering every slot.

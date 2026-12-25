@@ -76,7 +76,9 @@ pub(crate) fn ordered_dict_move_to_end<'h>(
     defer_drop!(last, vm);
     let last = last.py_bool_sync(vm)?;
     if let (Some(slot), _) = this.find_index_hash(key, vm)? {
-        this.get(vm.heap).check_growth(vm.heap.tracker())?;
+        if last {
+            this.get(vm.heap).check_growth(vm.heap.tracker())?;
+        }
         this.get_mut(vm.heap).move_slot_to_end(slot, last);
         Ok(Value::None)
     } else {

@@ -1846,7 +1846,11 @@ impl Dict {
     ///
     /// Moving to the front renumbers the table, so it is linear in the length.
     /// Moving to the back can grow the table; the caller preflights that.
+    /// A move that changes nothing leaves active iterators valid, as in CPython.
     pub(crate) fn move_slot_to_end(&mut self, slot: Slot, last: bool) {
+        if self.table.is_at_end(&slot, last) {
+            return;
+        }
         if last {
             let entry = self.table.remove(slot);
             self.table.push(entry);

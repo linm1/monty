@@ -85,3 +85,10 @@ for view in (OrderedDict.keys, OrderedDict.values, OrderedDict.items, iter):
         assert list(iterator) == []
 # an iterator started after the move is unaffected
 assert list(moved) == ['b', 'a', 'c']
+# and a move that changes nothing does not count as one
+for key, last in (('c', True), ('a', False)):
+    unmoved = OrderedDict(a=1, b=2, c=3)
+    iterator = iter(unmoved)
+    next(iterator)
+    unmoved.move_to_end(key, last=last)
+    assert list(iterator) == ['b', 'c']

@@ -27,7 +27,7 @@ use crate::{
 
 /// A supported text codec, resolved from a user-supplied encoding name via
 /// [`Codec::find`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Codec {
     Utf8,
     Ascii,
@@ -41,7 +41,7 @@ pub(crate) enum Codec {
 }
 
 /// Byte order for the UTF-16/UTF-32 codec families.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Endian {
     Little,
     Big,

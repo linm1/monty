@@ -133,11 +133,12 @@ impl fmt::Display for FileName {
 /// The `encoding` and `errors` arguments of a text file that is not plain strict UTF-8.
 ///
 /// Such a file moves bytes across the host boundary and converts them in the
-/// sandbox. The names are stored as passed: `encoding` is resolvable by
-/// [`Codec::find`], and `errors` is only looked up when a handler is needed, as in CPython.
+/// sandbox. `encoding` is kept as passed, for the attribute of that name, and `errors`
+/// is only looked up when a handler is needed, as in CPython.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct TextEncoding {
     encoding: String,
+    codec: Codec,
     errors: String,
     /// Set by the first write, which is the one that carries a BOM. The position
     /// cannot tell, since a seek moves it while writes keep appending.
@@ -155,8 +156,9 @@ impl TextEncoding {
         match Codec::find(&encoding) {
             None => Err(ExcType::lookup_error_unknown_encoding(&encoding)),
             Some(Codec::Utf8) if errors == "strict" => Ok(None),
-            Some(_) => Ok(Some(Self {
+            Some(codec) => Ok(Some(Self {
                 encoding,
+                codec,
                 errors,
                 written: false,
             })),
@@ -166,7 +168,7 @@ impl TextEncoding {
     /// Encodes one write. A bare `utf-16`/`utf-32` file gets its BOM only at the start, so mode `a`
     /// is refused for them: the existing length, which decides whether to write a BOM, is unknown here.
     fn encode_write(&self, text: &str, append_mode: bool, tracker: &ResourceTracker) -> RunResult<Vec<u8>> {
-        let codec = match self.codec()? {
+        let codec = match self.codec {
             Codec::Utf16(None) | Codec::Utf32(None) if append_mode => {
                 return Err(ExcType::not_implemented(format!(
                     "appending text with encoding '{}' is not supported, name its byte order",
@@ -184,8 +186,7 @@ impl TextEncoding {
     /// Decodes a whole file. Text files need the BOM of a bare `utf-16`/`utf-32`, which
     /// `bytes.decode()` does not, so a missing one is an error whatever `errors` says.
     fn decode_file(&self, bytes: &[u8], tracker: &ResourceTracker) -> RunResult<String> {
-        let codec = self.codec()?;
-        let (name, unit, has_bom) = match codec {
+        let (name, unit, has_bom) = match self.codec {
             Codec::Utf16(None) => (
                 "utf-16",
                 2,
@@ -199,15 +200,11 @@ impl TextEncoding {
             _ => ("", 0, true),
         };
         if has_bom || bytes.len() < unit {
-            codec.decode(bytes, &self.errors, tracker)
+            self.codec.decode(bytes, &self.errors, tracker)
         } else {
             let reason = "Stream does not start with BOM";
             Err(ExcType::unicode_decode_error(name, bytes, 0, unit, reason))
         }
-    }
-
-    fn codec(&self) -> RunResult<Codec> {
-        Codec::find(&self.encoding).ok_or_else(|| ExcType::lookup_error_unknown_encoding(&self.encoding))
     }
 }
 
