@@ -1,5 +1,6 @@
 # /// monty
 # mount-fs = true
+# skip-cpython-windows = true
 # ///
 import json
 from pathlib import Path

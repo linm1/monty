@@ -1,3 +1,6 @@
+# /// monty
+# skip-cpython-windows = true
+# ///
 import struct
 
 

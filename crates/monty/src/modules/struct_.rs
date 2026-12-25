@@ -294,7 +294,7 @@ impl Layout {
                 b'Q' | b'L' | b'N' | b'P' if item.width == 8 => {
                     let top = if self.big_endian { 0 } else { 7 };
                     let bytes = &data[item.offset..item.offset + item.count * item.width];
-                    bytes.chunks_exact(8).filter(|raw| raw[top] >= 0x80).count()
+                    bytes.as_chunks::<8>().0.iter().filter(|raw| raw[top] >= 0x80).count()
                 }
                 _ => 0,
             })
@@ -355,7 +355,7 @@ fn unpack_scalar(code: u8, raw: &[u8], big_endian: bool, vm: &VM<'_>) -> Value {
 
 /// Encodes an `s` or `p` item, truncating or zero-padding to its size.
 fn pack_bytes(out: &mut Vec<u8>, item: &Item, value: &Value, vm: &VM<'_>) -> RunResult<()> {
-    let Ok(data) = value.try_as_buffer(vm) else {
+    let Some(data) = value.as_buffer(vm) else {
         return Err(struct_error(format!(
             "argument for '{}' must be a bytes object",
             char::from(item.code)
@@ -375,8 +375,8 @@ fn pack_bytes(out: &mut Vec<u8>, item: &Item, value: &Value, vm: &VM<'_>) -> Run
 /// Encodes one fixed-width value.
 fn pack_scalar(out: &mut Vec<u8>, item: &Item, big_endian: bool, value: &Value, vm: &mut VM<'_>) -> RunResult<()> {
     let bits = match item.code {
-        b'c' => match value.try_as_buffer(vm) {
-            Ok(&[byte]) => u64::from(byte),
+        b'c' => match value.as_buffer(vm) {
+            Some(&[byte]) => u64::from(byte),
             _ => return Err(struct_error("char format requires a bytes object of length 1")),
         },
         b'?' => u64::from(value.py_bool_sync(vm)?),
