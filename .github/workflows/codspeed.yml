@@ -83,7 +83,7 @@ jobs:
           save-if: ${{ env.SAVE_CI_CACHE }}
 
       - name: Install cargo-codspeed
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.91.8
         with:
           tool: cargo-codspeed@5.0.1
 
@@ -104,12 +104,22 @@ jobs:
 
       # Disable ASLR for benchmark processes and their worker children.
       - name: Run benchmarks
+        if: github.repository == 'pydantic/monty'
         uses: CodSpeedHQ/action@v5.8.0
         with:
           mode: ${{ matrix.mode }}
           run: setarch $(uname -m) -R cargo codspeed run -p monty-bench
         env:
           MONTY_TEST_BIN: ${{ github.workspace }}/worker/monty
+
+      # The action always uploads, which CodSpeed refuses for a repository it does not
+      # know, so a fork only checks that every benchmark still runs.
+      - name: Run benchmarks without uploading
+        if: github.repository != 'pydantic/monty'
+        env:
+          MODE: ${{ matrix.mode }}
+          MONTY_TEST_BIN: ${{ github.workspace }}/worker/monty
+        run: cargo codspeed run -m "$MODE" -p monty-bench
 
   build-worker-aarch64:
     name: Build release worker (aarch64)
@@ -184,7 +194,7 @@ jobs:
           save-if: ${{ env.SAVE_CI_CACHE }}
 
       - name: Install cargo-codspeed
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.91.8
         with:
           tool: cargo-codspeed@5.0.1
 
