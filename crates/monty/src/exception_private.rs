@@ -2634,6 +2634,12 @@ pub(crate) trait ExcTypeExt: Sized {
         SimpleException::new_msg(ExcType::KeyError, "'popitem(): dictionary is empty'").into()
     }
 
+    /// The `RuntimeError` for reordering an `OrderedDict` while it is being iterated.
+    #[must_use]
+    fn runtime_error_ordered_dict_mutated() -> RunError {
+        SimpleException::new_msg(ExcType::RuntimeError, "OrderedDict mutated during iteration").into()
+    }
+
     /// The `KeyError` for `popitem()` on an empty `OrderedDict`.
     #[must_use]
     fn key_error_popitem_empty_ordered_dict() -> RunError {

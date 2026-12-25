@@ -21,7 +21,7 @@ use crate::{
     py_value::PyValue,
     types::{
         PyTrait, Type,
-        file::{FileMode, FileName, extract_str_payload},
+        file::{FileMode, FileName},
     },
     value::Value,
 };
@@ -196,12 +196,15 @@ fn decode_utf8_path(bytes: &[u8]) -> RunResult<Option<&str>> {
 /// a non-str raises the clinic `TypeError`. The value itself is validated
 /// after the open, in `apply_open_name`, where CPython validates it.
 fn optional_str_argument(name: &str, value: &Value, vm: &VM<'_>) -> RunResult<Option<String>> {
-    if matches!(value, Value::None) {
-        Ok(None)
-    } else {
-        extract_str_payload(value, vm)
-            .map(Some)
-            .ok_or_else(|| kwarg_type_error(name, value, vm))
+    match value.py_value(vm) {
+        PyValue::None => Ok(None),
+        PyValue::Str(text) => {
+            let text = text.as_str(vm);
+            // The copy, and the one `Codec::find` makes to normalise an encoding name.
+            vm.heap.tracker().check_allocation(text.len().saturating_mul(2))?;
+            Ok(Some(text.to_owned()))
+        }
+        _ => Err(kwarg_type_error(name, value, vm)),
     }
 }
 

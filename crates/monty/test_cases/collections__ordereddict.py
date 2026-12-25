@@ -73,3 +73,15 @@ assert err(ab.copy, 1) == 'TypeError: OrderedDict.copy() takes no arguments (1 g
 assert err(OrderedDict, 5) == "TypeError: 'int' object is not iterable"
 assert err(hash, ab) == "TypeError: unhashable type: 'collections.OrderedDict'"
 assert err(lambda: ab.foo) == "AttributeError: 'collections.OrderedDict' object has no attribute 'foo'"
+
+# === reordering during iteration ===
+for view in (OrderedDict.keys, OrderedDict.values, OrderedDict.items, iter):
+    for last in (True, False):
+        moved = OrderedDict(a=1, b=2, c=3)
+        iterator = iter(view(moved))
+        next(iterator)
+        moved.move_to_end('b', last=last)
+        assert err(next, iterator) == 'RuntimeError: OrderedDict mutated during iteration'
+        assert list(iterator) == []
+# an iterator started after the move is unaffected
+assert list(moved) == ['b', 'a', 'c']

@@ -131,7 +131,7 @@ field after a defaulted one
     `FrozenInstanceError` where CPython raises a `TypeError` from `super()`.
 
 - **`asdict()` includes only the fields the class body annotates**, since fields are not inherited (see below).
-    Its recursion counts two frames against the recursion limit for each nested level.
+    Each nested level counts as one frame against the recursion limit, on top of the calling Python frames.
 
 ## Architectural gaps (cannot match)
 

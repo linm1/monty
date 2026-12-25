@@ -45,6 +45,8 @@ at their CPython defaults; passing any non-default value raises
     CPython decodes in chunks, so it can return text that precedes the bad byte.
 - Mode `a` with the bare `utf-16` or `utf-32` codecs raises `NotImplementedError` on `write()`.
     Use the `-le` or `-be` codec, which never writes a byte order mark.
+- The bare codecs write one byte order mark for each `open()`.
+    CPython writes another after `seek(0)`, but in Monty writes after a seek still append.
 
 Bytes paths are accepted but decoded as **strict** UTF-8, not via CPython's
 `os.fsdecode` / PEP 383 `surrogateescape` behavior. A non-UTF-8 bytes path

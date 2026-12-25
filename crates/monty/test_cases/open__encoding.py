@@ -71,3 +71,36 @@ assert err(open, p, 'rb', encoding='utf-8') == "ValueError: binary mode doesn't 
 assert err(open, p, 'rb', errors='replace') == "ValueError: binary mode doesn't take an errors argument"
 assert err(open, p, encoding=5) == "TypeError: open() argument 'encoding' must be str or None, not int"
 assert err(open, p, errors=5) == "TypeError: open() argument 'errors' must be str or None, not int"
+
+# === byte-order marks of bare utf-16 / utf-32 files ===
+for encoding, mark, unit in (('utf-16', b'\xff\xfe', 2), ('utf-32', b'\xff\xfe\0\0', 4)):
+    bom_path = root / 'bom.txt'
+    with open(bom_path, 'w', encoding=encoding) as f:
+        f.write('ab')
+        f.write('cd')
+    data = bom_path.read_bytes()
+    assert (data.count(mark), open(bom_path, encoding=encoding).read()) == (1, 'abcd')
+    # text files need the mark, unlike `bytes.decode()`, and `errors` cannot replace it
+    bom_path.write_bytes(data[unit:])
+    for errors in ('strict', 'replace'):
+        f = open(bom_path, encoding=encoding, errors=errors)
+        for _ in range(2):
+            try:
+                f.seek(0)
+                f.read()
+                assert False, 'expected UnicodeDecodeError'
+            except UnicodeDecodeError as exc:
+                reason = 'Stream does not start with BOM'
+                assert str(exc) == f"'{encoding}' codec can't decode bytes in position 0-{unit - 1}: {reason}"
+
+# === a failed decode leaves the handle usable ===
+bad_path = root / 'bad.txt'
+bad_path.write_bytes(b'\xff')
+f = open(bad_path, encoding='ascii')
+for _ in range(2):
+    try:
+        f.seek(0)
+        f.read()
+        assert False, 'expected UnicodeDecodeError'
+    except UnicodeDecodeError as exc:
+        assert str(exc) == "'ascii' codec can't decode byte 0xff in position 0: ordinal not in range(128)"

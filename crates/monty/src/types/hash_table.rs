@@ -406,15 +406,25 @@ impl<E: TableEntry> PyHashTable<E> {
 
     /// Tombstones and returns the first live entry, if any.
     ///
-    /// Leading tombstones are compacted once they outnumber the entries after
-    /// them, so draining a table from the front stays linear overall.
+    /// Each call scans the leading tombstones, so they are compacted once there are
+    /// about `sqrt(slots)` of them, which balances the scans against the compactions.
     pub(crate) fn pop_first(&mut self) -> Option<E> {
         let slot = self.entries.iter().position(E::is_live)?;
         let entry = self.tombstone_at(slot);
-        if slot > 32 && slot * 2 > self.entries.len() {
+        if slot >= COMPACT_MIN_SLOTS && slot * slot > self.entries.len() {
             self.compact();
         }
         Some(entry)
+    }
+
+    /// Moves the entry at `slot` before all others, renumbering every slot.
+    ///
+    /// Reuses the slot it vacates, so it allocates nothing.
+    pub(crate) fn move_to_front(&mut self, slot: Slot) {
+        let entry = self.tombstone_at(slot.0);
+        self.entries.retain(E::is_live);
+        self.entries.insert(0, entry);
+        self.reindex();
     }
 
     /// Takes every live entry out, leaving the table empty.
@@ -980,6 +990,16 @@ impl TableCursor {
             exhausted: false,
             size_changed: false,
         }
+    }
+
+    /// Ends the walk, as an error CPython does not repeat leaves its iterator.
+    pub(crate) fn exhaust(&mut self) {
+        self.exhausted = true;
+    }
+
+    /// Whether a step has reached the end, after which no guard is checked.
+    pub(crate) fn is_exhausted(&self) -> bool {
+        self.exhausted
     }
 
     /// Entries not yet yielded, for `__length_hint__`.

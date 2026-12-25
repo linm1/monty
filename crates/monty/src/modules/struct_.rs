@@ -13,6 +13,7 @@ use crate::{
     bytecode::VM,
     defer_drop,
     exception_private::{ExcType, ExcTypeExt, RunError, RunResult, SimpleException},
+    heap::HEAP_ENTRY_SIZE,
     intern::StaticStrings,
     modules::ModuleFunctions,
     py_value::PyValue,
@@ -281,11 +282,33 @@ impl Layout {
         Ok(())
     }
 
+    /// Preflights the whole result: a tuple slot for each value, plus the heap object
+    /// behind each `bytes` and each integer above `i64::MAX`.
+    fn check_unpack_cost(&self, data: &[u8], tracker: &ResourceTracker) -> RunResult<()> {
+        let objects: usize = self
+            .items
+            .iter()
+            .map(|item| match item.code {
+                b's' | b'p' => 1,
+                b'c' => item.count,
+                b'Q' | b'L' | b'N' | b'P' if item.width == 8 => {
+                    let top = if self.big_endian { 0 } else { 7 };
+                    let bytes = &data[item.offset..item.offset + item.count * item.width];
+                    bytes.chunks_exact(8).filter(|raw| raw[top] >= 0x80).count()
+                }
+                _ => 0,
+            })
+            .sum();
+        let cost = objects
+            .saturating_mul(HEAP_ENTRY_SIZE + VALUE_SIZE)
+            .saturating_add(self.values.saturating_mul(VALUE_SIZE))
+            .saturating_add(data.len());
+        Ok(tracker.check_allocation(cost)?)
+    }
+
     /// Reads every value from `data`, which holds exactly `self.size` bytes.
     fn unpack(&self, data: &[u8], vm: &VM<'_>) -> RunResult<Value> {
-        // Each value also owns at most a small heap object, counted as a second `Value`.
-        let cost = self.values.saturating_mul(2 * VALUE_SIZE).saturating_add(data.len());
-        vm.heap.tracker().check_allocation(cost)?;
+        self.check_unpack_cost(data, vm.heap.tracker())?;
         let mut values = TupleVec::with_capacity(self.values);
         for item in &self.items {
             let bytes = &data[item.offset..item.offset + item.count * item.width];

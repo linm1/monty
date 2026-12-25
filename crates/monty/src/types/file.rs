@@ -139,6 +139,9 @@ impl fmt::Display for FileName {
 struct TextEncoding {
     encoding: String,
     errors: String,
+    /// Set by the first write, which is the one that carries a BOM. The position
+    /// cannot tell, since a seek moves it while writes keep appending.
+    written: bool,
 }
 
 impl TextEncoding {
@@ -152,19 +155,17 @@ impl TextEncoding {
         match Codec::find(&encoding) {
             None => Err(ExcType::lookup_error_unknown_encoding(&encoding)),
             Some(Codec::Utf8) if errors == "strict" => Ok(None),
-            Some(_) => Ok(Some(Self { encoding, errors })),
+            Some(_) => Ok(Some(Self {
+                encoding,
+                errors,
+                written: false,
+            })),
         }
     }
 
     /// Encodes one write. A bare `utf-16`/`utf-32` file gets its BOM only at the start, so mode `a`
     /// is refused for them: the existing length, which decides whether to write a BOM, is unknown here.
-    fn encode_write(
-        &self,
-        text: &str,
-        append_mode: bool,
-        position: u64,
-        tracker: &ResourceTracker,
-    ) -> RunResult<Vec<u8>> {
+    fn encode_write(&self, text: &str, append_mode: bool, tracker: &ResourceTracker) -> RunResult<Vec<u8>> {
         let codec = match self.codec()? {
             Codec::Utf16(None) | Codec::Utf32(None) if append_mode => {
                 return Err(ExcType::not_implemented(format!(
@@ -173,11 +174,36 @@ impl TextEncoding {
                 ))
                 .into());
             }
-            Codec::Utf16(None) if position != 0 => Codec::Utf16(Some(Endian::Little)),
-            Codec::Utf32(None) if position != 0 => Codec::Utf32(Some(Endian::Little)),
+            Codec::Utf16(None) if self.written => Codec::Utf16(Some(Endian::Little)),
+            Codec::Utf32(None) if self.written => Codec::Utf32(Some(Endian::Little)),
             codec => codec,
         };
         codec.encode(text, &self.errors, tracker)
+    }
+
+    /// Decodes a whole file. Text files need the BOM of a bare `utf-16`/`utf-32`, which
+    /// `bytes.decode()` does not, so a missing one is an error whatever `errors` says.
+    fn decode_file(&self, bytes: &[u8], tracker: &ResourceTracker) -> RunResult<String> {
+        let codec = self.codec()?;
+        let (name, unit, has_bom) = match codec {
+            Codec::Utf16(None) => (
+                "utf-16",
+                2,
+                bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]),
+            ),
+            Codec::Utf32(None) => (
+                "utf-32",
+                4,
+                bytes.starts_with(&[0xFF, 0xFE, 0, 0]) || bytes.starts_with(&[0, 0, 0xFE, 0xFF]),
+            ),
+            _ => ("", 0, true),
+        };
+        if has_bom || bytes.len() < unit {
+            codec.decode(bytes, &self.errors, tracker)
+        } else {
+            let reason = "Stream does not start with BOM";
+            Err(ExcType::unicode_decode_error(name, bytes, 0, unit, reason))
+        }
     }
 
     fn codec(&self) -> RunResult<Codec> {
@@ -842,7 +868,7 @@ impl<'h> HeapObjectRead<'h, OpenFile> {
                 let (text, original_length) = newline.translate_write(text, tracker)?;
                 let encoding = self.get(vm.heap).text_encoding.as_ref();
                 if let Some(encoding) = encoding {
-                    let data = encoding.encode_write(&text, append_mode, previous_position, tracker)?;
+                    let data = encoding.encode_write(&text, append_mode, tracker)?;
                     check_estimated_size(data.len(), tracker)?;
                     // The host counts bytes here, so `write()` reports the characters itself.
                     let length = original_length.unwrap_or_else(|| bytecount::num_chars(text.as_bytes()));
@@ -1200,9 +1226,7 @@ fn decode_content<'h>(file: &HeapReadMut<'h, OpenFile>, content: &Value, vm: &VM
     let PyValue::Bytes(bytes) = content.py_value(vm) else {
         return Err(RunError::internal("decode_content: OS result must be bytes"));
     };
-    let text = text_encoding
-        .codec()?
-        .decode(bytes.as_slice(vm), &text_encoding.errors, vm.heap.tracker())?;
+    let text = text_encoding.decode_file(bytes.as_slice(vm), vm.heap.tracker())?;
     Ok(Some(allocate_string_on_heap(text, vm.heap)))
 }
 
@@ -1313,6 +1337,9 @@ pub(crate) fn apply_write_position(
     // at dispatch time so a rejected or host-failed write leaves the file in
     // its pre-call state (see `OpenFile::write`).
     f.first_write_done = true;
+    if let Some(encoding) = &mut f.text_encoding {
+        encoding.written = true;
+    }
     drop(file);
 
     let (result, vm) = result_guard.into_parts();
@@ -1776,14 +1803,6 @@ fn empty_result(binary: bool, vm: &VM<'_>) -> Value {
         Bytes::allocate(Vec::new(), vm.heap)
     } else {
         Value::from_str("", vm.heap)
-    }
-}
-
-/// An owned copy of a Python `str`, or `None` for any other type.
-pub(crate) fn extract_str_payload(data: &Value, vm: &VM<'_>) -> Option<String> {
-    match data.py_value(vm) {
-        PyValue::Str(text) => Some(text.as_str(vm).to_owned()),
-        _ => None,
     }
 }
 

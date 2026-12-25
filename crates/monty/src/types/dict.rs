@@ -6,6 +6,7 @@ use std::{
 };
 
 use monty_macros::pyattrs;
+use monty_types::{ResourceError, ResourceTracker};
 use serde::ser::SerializeStruct;
 
 use super::{DictItemsView, DictKeysView, DictValuesView, LazyHeapSet, PyTrait, repr::repr_should_truncate};
@@ -133,7 +134,8 @@ enum DictSpecial {
     Counter,
     /// A `collections.OrderedDict`: two of them compare in order, and it adds
     /// `move_to_end` and `popitem(last=False)`.
-    Ordered,
+    /// Counts reorders, so an iterator notices one that leaves the length unchanged.
+    Ordered(u64),
 }
 
 impl DictKind {
@@ -158,7 +160,7 @@ impl DictKind {
     /// An `OrderedDict` kind.
     #[must_use]
     pub fn ordered() -> Self {
-        Self(Some(Box::new(DictSpecial::Ordered)))
+        Self(Some(Box::new(DictSpecial::Ordered(0))))
     }
 
     /// Whether its factory retains an object in the interpreter heap.
@@ -300,7 +302,15 @@ impl Dict {
     /// Returns whether this dict is an `OrderedDict`.
     #[must_use]
     pub fn is_ordered(&self) -> bool {
-        matches!(self.kind.0.as_deref(), Some(DictSpecial::Ordered))
+        matches!(self.kind.0.as_deref(), Some(DictSpecial::Ordered(_)))
+    }
+
+    /// How often `move_to_end` has reordered this dict; always zero for other kinds.
+    fn reorders(&self) -> u64 {
+        match self.kind.0.as_deref() {
+            Some(DictSpecial::Ordered(reorders)) => *reorders,
+            _ => 0,
+        }
     }
 
     /// Clones this dict's kind for a derived dict, taking a counted reference to
@@ -316,7 +326,7 @@ impl Dict {
                 DictKind::defaultdict(factory.as_ref().map(|f| f.clone_with_heap(heap)))
             }
             Some(DictSpecial::Counter) => DictKind::counter(),
-            Some(DictSpecial::Ordered) => DictKind::ordered(),
+            Some(DictSpecial::Ordered(_)) => DictKind::ordered(),
         }
     }
 
@@ -336,7 +346,7 @@ impl Dict {
             None => Type::Dict,
             Some(DictSpecial::Default(_)) => Type::DefaultDict,
             Some(DictSpecial::Counter) => Type::Counter,
-            Some(DictSpecial::Ordered) => Type::OrderedDict,
+            Some(DictSpecial::Ordered(_)) => Type::OrderedDict,
         }
     }
 
@@ -346,7 +356,7 @@ impl Dict {
     pub fn default_factory(&self) -> Option<&Value> {
         match self.kind.0.as_deref() {
             Some(DictSpecial::Default(factory)) => factory.as_ref(),
-            None | Some(DictSpecial::Counter | DictSpecial::Ordered) => None,
+            None | Some(DictSpecial::Counter | DictSpecial::Ordered(_)) => None,
         }
     }
 
@@ -361,7 +371,7 @@ impl Dict {
         // defaultdict; the other arms are defensive.
         match self.kind.0.as_deref_mut() {
             Some(DictSpecial::Default(slot)) => mem::replace(slot, factory),
-            None | Some(DictSpecial::Counter | DictSpecial::Ordered) => {
+            None | Some(DictSpecial::Counter | DictSpecial::Ordered(_)) => {
                 // drop-lint: ignore drop types::dict::DictKind — Neither old kind can own a factory.
                 self.kind = DictKind::defaultdict(factory);
                 None
@@ -1834,18 +1844,23 @@ impl Dict {
 
     /// Moves the entry at `slot` to either end, keeping its stored key and hash.
     ///
-    /// Moving to the front rebuilds the table, so it is linear in the length.
+    /// Moving to the front renumbers the table, so it is linear in the length.
+    /// Moving to the back can grow the table; the caller preflights that.
     pub(crate) fn move_slot_to_end(&mut self, slot: Slot, last: bool) {
-        let entry = self.table.remove(slot);
         if last {
+            let entry = self.table.remove(slot);
             self.table.push(entry);
         } else {
-            let rest = self.table.take_entries();
-            self.table.push(entry);
-            for entry in rest {
-                self.table.push(entry);
-            }
+            self.table.move_to_front(slot);
         }
+        if let Some(DictSpecial::Ordered(reorders)) = self.kind.0.as_deref_mut() {
+            *reorders += 1;
+        }
+    }
+
+    /// Preflights the growth of one insertion, or of one move to the back.
+    pub(crate) fn check_growth(&self, tracker: &ResourceTracker) -> Result<(), ResourceError> {
+        self.table.check_growth(tracker)
     }
 }
 
@@ -2050,6 +2065,9 @@ impl<'de> serde::Deserialize<'de> for Dict {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct DictIteratorState {
     dict: HeapId,
+    /// The [`Dict::reorders`] count pinned at construction.
+    #[serde(default)]
+    reorders: u64,
     /// Position and both of CPython's `dictiterobject` guards.
     #[serde(flatten)]
     cursor: TableCursor,
@@ -2063,7 +2081,12 @@ impl DictIteratorState {
     /// back with the heap borrow released, on an error too.
     fn step<'d>(&self, dict: &'d Dict) -> (TableCursor, RunResult<Option<&'d DictEntry>>) {
         let mut cursor = self.cursor.clone();
-        let entry = dict.table.step(&mut cursor);
+        let entry = if dict.reorders() == self.reorders || cursor.is_exhausted() {
+            dict.table.step(&mut cursor)
+        } else {
+            cursor.exhaust();
+            Err(ExcType::runtime_error_ordered_dict_mutated())
+        };
         (cursor, entry)
     }
 
@@ -2090,8 +2113,13 @@ macro_rules! impl_dict_iterator {
         impl $ty {
             /// Allocates an iterator retaining `dict`.
             pub(crate) fn allocate(dict: HeapId, expected_len: usize, vm: &mut VM<'_>) -> Value {
+                let HeapData::Dict(source) = vm.heap.get(dict) else {
+                    unreachable!("dict iterator must retain a dict")
+                };
+                let reorders = source.reorders();
                 let id = vm.heap.allocate($heap_variant(Self(DictIteratorState {
                     dict,
+                    reorders,
                     cursor: TableCursor::new(expected_len),
                 })));
                 vm.heap.inc_ref(dict);

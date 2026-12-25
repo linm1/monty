@@ -1856,6 +1856,11 @@ fn large_allocations_are_rejected_before_the_hard_limit() {
             "from datetime import datetime, timezone, timedelta\ntz = timezone(timedelta(0), 'n' * 100_000)\ndatetime(2024, 1, 1, tzinfo=tz).strftime('%Z' * 5_000)",
             1_157_497,
         ),
+        // `struct` preflights the packed size, and one heap object for each unpacked `bytes`.
+        ("import struct\nstruct.pack('2000000x')", 2_046_708),
+        ("import struct\nd = b'x' * 20_000\nstruct.unpack('20000c', d)", 2_655_202),
+        // `open()` copies its codec names.
+        ("e = 'x' * 400_000\nopen('/f', encoding=e)", 1_245_137),
         // Bulk container clones: `+=` preflights the temp clone plus the target
         // growth, `+` preflights each side's clone.
         ("x = [None] * 40_000\nx += x", 1_964_739),

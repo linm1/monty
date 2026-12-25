@@ -84,6 +84,10 @@ pub(super) fn asdict_inner(vm: &mut VM<'_>, args: ArgValues) -> RunResult<CallRe
 }
 
 fn convert(obj: Value, dict_factory: Value, vm: &mut VM<'_>) -> RunResult<CallResult> {
+    if let Err(err) = vm.check_frozen_recursion() {
+        [obj, dict_factory].drop_with(vm);
+        return Err(err.into());
+    }
     let builtin = |function| Value::Builtin(Builtins::Function(function));
     vm.call_frozen_exact(
         FrozenFunction::Asdict,

@@ -59,6 +59,14 @@ impl<'h> VM<'h> {
         }
     }
 
+    /// Applies the user's recursion limit to a frozen function that recurses through itself,
+    /// whose frames are otherwise only bounded by [`MAX_FROZEN_FRAME_DEPTH`].
+    pub(crate) fn check_frozen_recursion(&self) -> Result<(), ResourceError> {
+        self.heap
+            .tracker()
+            .check_recursion_depth(self.recursion_depth + self.frozen_frame_depth)
+    }
+
     /// Enters a lexically-scoped recursive operation, returning a guard that
     /// releases the depth level when dropped.
     ///
