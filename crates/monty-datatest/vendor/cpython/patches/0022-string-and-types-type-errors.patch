@@ -564,8 +564,7 @@ Type-check excluded probes and deliberate runtime edge cases without changing up
          self.assertNotEqual(CustomMapping2({'a': 1}), mp1)
  
      def test_richcompare_odict(self):
--        from collections import OrderedDict
-+        from collections import OrderedDict  # ty: ignore[missing-module-member]
+         from collections import OrderedDict
  
          self.check_richcompare(OrderedDict)
  
