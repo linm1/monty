@@ -65,33 +65,25 @@ field after a defaulted one
     stores (see [typing.md](typing.md#annotations)). The
     evaluation runs in the synchronous position of `default_factory` below, so an annotation that calls an external
     function raises `NotImplementedError` where CPython evaluates it.
-
 - **An annotation key that is not a string literal is skipped.** A `type()` namespace whose `__annotations__`
     has a key such as `1` is decorated without it, where CPython raises
     `TypeError: attribute name must be string, not 'int'`; a key built at run time (`'a' + b`) is skipped too,
     where CPython makes it a field.
-
 - **`__dataclass_fields__` holds only real fields.** CPython includes `ClassVar` and `InitVar` entries in the mapping.
-
 - **`Field` renders differently.** `repr(field)` follows CPython's layout, but
     `repr(type(field))` is `<class 'Field'>`,
     not `<class 'dataclasses.Field'>` (`Field.__name__` matches either way, so
     attribute errors read the same).
-
 - **`MISSING` differs in type and representation.** It is a `dataclasses._MISSING_TYPE` object in Monty and a `sentinel` with the representation `MISSING` in CPython 3.15.
     Attribute errors such as `MISSING.foo` name those respective types.
     `type(MISSING)()` raises `TypeError: cannot create 'dataclasses._MISSING_TYPE' instances` in Monty; CPython raises `TypeError: sentinel() takes exactly 1 positional argument (0 given)`.
     CPython accepts `MISSING | int` as a union, but Monty raises `TypeError`.
-
 - **`repr(field())` shows empty metadata as `mappingproxy({})`**, where CPython 3.15 shows `frozendict()`.
-
 - **Descriptor defaults are read from the class namespace directly.** Decoration does not call
     `descriptor.__get__(None, cls)` to determine the default value.
-
 - **`default_factory`, `__post_init__`, and data-descriptor setters in the synthesized initializer cannot suspend.**
     An external function, an `os` function, or an `await` there raises `NotImplementedError`, for example:
     `external function 'f' cannot suspend in this synchronous context`.
-
 - **A string or unresolved `ClassVar` / `InitVar` is matched by text.** A
     `ClassVar` object or `ClassVar[...]` alias is recognised as in CPython. A
     string or `ForwardRef` annotation is matched by its text (bare, dotted,
@@ -102,30 +94,23 @@ field after a defaulted one
     same-named attribute on an unrelated module (`mymod.ClassVar`) is treated as
     `typing.ClassVar`; and an undefined `InitVar` is rejected where CPython would
     make the field ordinary.
-
 - **A field holding a function or bound method reprs differently**, since
     Monty's own `repr` for those differs (see [classes.md](classes.md)). Only the
     text differs; the value and its equality match CPython.
-
 - **The generated `__repr__` uses the class's bare `__name__`** (see [classes.md](classes.md)): a dataclass defined in
     a function reprs as `Local(x=1)` where CPython gives
     `make.<locals>.Local(x=1)`.
-
 - **A class-body `__setattr__` never runs for the generated `__init__`** (see [classes.md](classes.md)).
-
 - **`@dataclass` on a non-class** (e.g. `dataclasses.dataclass(5)`) raises
     `TypeError: dataclass() should be called on a class, not '<type>'`. CPython
     instead raises `AttributeError` about `__module__`.
-
 - **`dataclass(...)` returns a `builtin_function_or_method`**, with repr `<function dataclass at 0x..>`.
     CPython returns a function named `dataclass.<locals>.wrap`.
     `dataclass(frozen=True) is dataclass(frozen=True)` is `True` in Monty and `False` in CPython.
-
 - **`__dataclass_params__` reads back normalised.** `C.__dataclass_params__`
     exists, reprs like CPython's and answers all ten flags, but each is the `bool`
     Monty acted on: `@dataclass(frozen=1)` reports `frozen=True` where CPython
     echoes the `1` you passed.
-
 - **The generated methods follow Monty's function conventions.** Each method
     `@dataclass` generates (`__init__`, `__repr__`, `__eq__`, `__hash__`, and
     `__setattr__`/`__delattr__` when frozen, as CPython's options and the class
@@ -133,20 +118,17 @@ field after a defaulted one
     `<function 'C.__init__' at 0x..>` where CPython gives `<function C.__init__ at 0x..>`, and has no
     `__name__`, `__qualname__`, `__module__` or `__doc__`, which other functions have
     (see [language.md](language.md)).
-
 - **Calling a generated method directly needs an instance of a sandbox class
     as `self`.** `C.__repr__(5)` raises
     `TypeError: C.__repr__() requires a class instance as self, not 'int'`, where
     CPython's generated code reads the fields off whatever it is given and fails
     on the first one (`AttributeError: 'int' object has no attribute 'x'`).
     Argument binding and its error messages match CPython.
-
 - **A frozen `__setattr__` refuses every attribute on any instance.** CPython's
     refuses only when `self` is an instance of the decorated class or the name is
     a field, and otherwise defers to `super()`. So `F.__setattr__(other, 'w', 1)`,
     or `Q.__setattr__ = F.__setattr__` followed by `Q().w = 1`, raises
     `FrozenInstanceError` where CPython raises a `TypeError` from `super()`.
-
 - **`asdict()` includes only the fields the class body annotates**, since fields are not inherited (see below).
     Each nested level counts as one frame against the recursion limit, on top of the calling Python frames.
 
