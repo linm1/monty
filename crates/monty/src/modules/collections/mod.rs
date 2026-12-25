@@ -5,26 +5,28 @@
 //! and [`defaultdict`] submodules, keeping it out of `types/dict.rs`.
 //!
 //! Monty exposes only the subset of CPython's `collections` that it actually
-//! implements — currently `deque` (a type) and the factory functions
-//! `namedtuple`, `defaultdict`, and `Counter`. `OrderedDict`, `ChainMap` and
-//! the `User*` classes are not (see `limitations/collections.md`).
+//! implements — currently `deque`, `defaultdict`, `OrderedDict` and `Counter`
+//! (types) and the factory function `namedtuple`. `ChainMap` and the `User*`
+//! classes are not (see `limitations/collections.md`).
 //!
 //! `deque` lives entirely in its runtime type (`crate::types::Deque`).
 //! `namedtuple` is a factory: [`namedtuple`] validates its arguments and
 //! allocates a [`NamedTupleClass`], the callable class object whose instances
-//! are ordinary [`NamedTuple`](crate::types::NamedTuple)s. `defaultdict` and
-//! `Counter` reuse the `dict` runtime type: [`defaultdict`] and [`counter`]
-//! build a `dict` and tag it via `Dict::make_defaultdict` / `make_counter`
+//! are ordinary [`NamedTuple`](crate::types::NamedTuple)s. `defaultdict`,
+//! `Counter` and `OrderedDict` reuse the `dict` runtime type: [`defaultdict`],
+//! [`counter`] and [`ordered_dict`] build a `dict` and tag it with a `DictKind`
 //! rather than introducing a new heap type.
 
 pub(crate) mod counter;
 pub(crate) mod defaultdict;
+pub(crate) mod ordered_dict;
 
 use std::{iter::once, mem};
 
 use ruff_python_stdlib::keyword::is_keyword;
 
 use self::counter::counter_update;
+pub(crate) use self::ordered_dict::ordered_dict_init;
 use crate::{
     args::{ArgValues, FromArgs, KwargsValues},
     builtins::Builtins,
@@ -58,6 +60,7 @@ pub fn create_module(vm: &mut VM<'_>) -> Module {
     // functions, so `type(d) is defaultdict` and `isinstance(c, Counter)` hold.
     module.set_attr(StaticStrings::Defaultdict, Value::from(Type::DefaultDict), vm);
     module.set_attr(StaticStrings::Counter, Value::from(Type::Counter), vm);
+    module.set_attr(StaticStrings::OrderedDict, Value::from(Type::OrderedDict), vm);
 
     module
 }

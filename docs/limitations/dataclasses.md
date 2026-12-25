@@ -14,8 +14,8 @@ wrap them in `ClassInstance` explicitly.
 ## Unsupported
 
 `@dataclass`, `@dataclass(...)` with `eq` and/or `frozen`, `field()` with
-`default`/`default_factory`, `MISSING`, `__post_init__` and `is_dataclass`
-exist. Each unsupported feature listed below **raises where it is written** —
+`default`/`default_factory`, `MISSING`, `__post_init__`, `is_dataclass` and
+`asdict` exist. Each unsupported feature listed below **raises where it is written** —
 at the decoration, or at the `field()` call — rather than producing a subtly
 wrong class, so a class body Monty cannot honour never silently misbehaves.
 
@@ -47,7 +47,7 @@ around a decoration will not catch these.
 - **`Field.metadata` and `Field._field_type`** — raise
     `NotImplementedError: Field.metadata is not yet supported, types.MappingProxyType is not implemented` (and likewise
     `dataclasses._FIELD`), the objects behind them being unimplemented.
-- **Module helpers** — `fields`, `asdict`, `astuple` and `replace` do not exist: accessing them raises
+- **Module helpers** — `fields`, `astuple` and `replace` do not exist: accessing them raises
     `AttributeError`, not `NotImplementedError`, since the module has no such attribute.
 - **`__replace__`** is never generated, so `C.__replace__` raises `AttributeError` where CPython gives a method;
     `copy.replace` is covered in [copy.md](copy.md).
@@ -129,6 +129,8 @@ field after a defaulted one
     a field, and otherwise defers to `super()`. So `F.__setattr__(other, 'w', 1)`,
     or `Q.__setattr__ = F.__setattr__` followed by `Q().w = 1`, raises
     `FrozenInstanceError` where CPython raises a `TypeError` from `super()`.
+- **`asdict()` includes only the fields the class body annotates**, since fields are not inherited (see below).
+    Each nested level counts as one frame against the recursion limit, on top of the calling Python frames.
 
 ## Architectural gaps (cannot match)
 

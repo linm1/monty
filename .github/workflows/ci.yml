@@ -207,7 +207,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -230,7 +230,7 @@ jobs:
           lookup-only: false # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
           cache-on-failure: true
 
-      - uses: taiki-e/install-action@v2.90.8
+      - uses: taiki-e/install-action@v2.91.8
         if: runner.os == 'Linux'
         with:
           tool: cargo-llvm-cov
@@ -295,7 +295,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -318,7 +318,7 @@ jobs:
           lookup-only: false # zizmor: ignore[cache-poisoning] -- Job does not produce release artifacts and does not have sensitive permissions
           cache-on-failure: true
 
-      - uses: taiki-e/install-action@v2.90.8
+      - uses: taiki-e/install-action@v2.91.8
         if: runner.os == 'Linux'
         with:
           tool: cargo-llvm-cov
@@ -415,7 +415,7 @@ jobs:
           cache-on-failure: true
           save-if: ${{ env.SAVE_CI_CACHE }}
 
-      - uses: taiki-e/install-action@v2.90.8
+      - uses: taiki-e/install-action@v2.91.8
         with:
           tool: cargo-llvm-cov
 
@@ -744,9 +744,9 @@ jobs:
         uses: re-actors/alls-green@v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          # Match the full-build condition below; unexpected skips must still fail the check.
+          # Match the conditions of the package jobs below; unexpected skips must still fail the check.
           allowed-skips: >-
-            ${{ (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'Full Build') || (github.event_name == 'workflow_dispatch' && inputs.run_release)) && '[]' || '["test-js-packages", "test-js-musl-packages", "test-js-browser-package"]' }}
+            ${{ github.repository == 'pydantic/monty' && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'Full Build') || (github.event_name == 'workflow_dispatch' && inputs.run_release)) && '[]' || '["test-js-packages", "test-js-musl-packages", "test-js-browser-package"]' }}
 
   # Publish the docs source read by pydantic/unified-docs: docs/, mkdocs.yml,
   # the Python package (for the `::: pydantic_monty` autodoc block) and the
@@ -756,7 +756,8 @@ jobs:
   # the site; with no source pin it resolves monty to the branch tip.
   publish-docs:
     needs: [check, inspect-python-assets, rust-api-docs]
-    if: success() && github.ref == 'refs/heads/main'
+    # forks have neither the docs app nor a site to publish
+    if: success() && github.ref == 'refs/heads/main' && github.repository == 'pydantic/monty'
     runs-on: ubuntu-latest
 
     # the branch is force-pushed as a whole, so a slower run for an older
@@ -914,12 +915,6 @@ jobs:
             target: aarch64
             manylinux: musllinux_1_1
             pgo-runtime: false
-          - os: macos
-            target: aarch64
-            pgo-runtime: true
-          - os: macos
-            target: x86_64
-            pgo-runtime: false
           - os: windows
             target: x86_64
             pgo-runtime: false
@@ -1048,8 +1043,6 @@ jobs:
         include:
           - os: linux
             runs-on: ubuntu-latest
-          - os: macos
-            runs-on: macos-latest
           - os: windows
             runs-on: windows-latest
 
@@ -1113,8 +1106,8 @@ jobs:
         run: |
           ls -lhR dist/
           count=$(find dist/ -maxdepth 1 -type f | wc -l)
-          echo "Found $count files; expected 100 (7 Python variants × 12 platforms + 12 runtime wheels + 2 sdists + 2 metapackage files)"
-          test "$count" -eq 100
+          echo "Found $count files; expected 84 (7 Python variants × 10 platforms + 10 runtime wheels + 2 sdists + 2 metapackage files)"
+          test "$count" -eq 84
 
       - uses: actions/setup-python@v7.1.0
         with:
@@ -1223,7 +1216,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         node:
           - '22'
           - '24'
@@ -1281,12 +1274,6 @@ jobs:
       fail-fast: false
       matrix:
         settings:
-          - host: macos-latest
-            target: x86_64-apple-darwin
-            triple: darwin-x64
-          - host: macos-latest
-            target: aarch64-apple-darwin
-            triple: darwin-arm64
           - host: windows-latest
             target: x86_64-pc-windows-msvc
             triple: win32-x64-msvc
@@ -1325,10 +1312,10 @@ jobs:
           version: 0.15.2
           use-cache: false
 
-      - uses: taiki-e/install-action@v2.90.8
+      - uses: taiki-e/install-action@v2.91.8
         if: matrix.settings.cross-compile
         with:
-          tool: cargo-zigbuild@0.23.3
+          tool: cargo-zigbuild@0.25.1
 
       - uses: Swatinem/rust-cache@v2.9.3
         if: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.run_release }}
@@ -1449,6 +1436,8 @@ jobs:
       - build
       - build-js-binaries
       - build-wasm
+    # the npm release needs the macOS binaries, which this fork does not build
+    if: github.repository == 'pydantic/monty'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1

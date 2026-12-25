@@ -45,6 +45,7 @@ pub(crate) mod pydantic;
 pub(crate) mod random;
 pub(crate) mod re;
 pub(crate) mod statistics;
+pub(crate) mod struct_;
 pub(crate) mod sys;
 pub(crate) mod time;
 pub(crate) mod tomllib;
@@ -87,7 +88,7 @@ pub(crate) enum StandardLib {
     /// The `dataclasses` module providing `@dataclass` and helpers.
     Dataclasses,
     /// The `collections` module providing container datatypes: `deque`,
-    /// `namedtuple`, `defaultdict`, and `Counter`.
+    /// `namedtuple`, `defaultdict`, `OrderedDict`, and `Counter`.
     Collections,
     /// The `functools` module providing reduction, partial application, and caching.
     Functools,
@@ -119,6 +120,8 @@ pub(crate) enum StandardLib {
     Annotationlib,
     /// The `statistics` module: means, medians, modes, variances and quantiles.
     Statistics,
+    /// The `struct` module: `pack()`, `unpack()`, `unpack_from()`, `calcsize()` and `error`.
+    Struct,
     /// The `_io` module, the native half of `io`: `StringIO`, `BytesIO`, the file classes,
     /// `open` and the io exceptions. `io` itself is CPython's vendored `io.py`.
     UnderIo,
@@ -166,6 +169,7 @@ impl StandardLib {
             StaticStrings::DecimalMod => Some(Self::Decimal),
             StaticStrings::Annotationlib => Some(Self::Annotationlib),
             StaticStrings::Statistics => Some(Self::Statistics),
+            StaticStrings::Struct => Some(Self::Struct),
             StaticStrings::UnderIo => Some(Self::UnderIo),
             StaticStrings::Pydantic => Some(Self::Pydantic),
             StaticStrings::Ast => Some(Self::Ast),
@@ -216,6 +220,7 @@ impl StandardLib {
             Self::Decimal => decimal::create_module(vm),
             Self::Annotationlib => annotationlib::create_module(vm),
             Self::Statistics => statistics::create_module(vm),
+            Self::Struct => struct_::create_module(vm),
             Self::UnderIo => _io::create_module(vm),
             Self::Pydantic => pydantic::create_module(vm),
             Self::Ast => ast::create_module(vm),
@@ -266,6 +271,7 @@ impl StandardLib {
             | Self::Tomllib
             | Self::Annotationlib
             | Self::Statistics
+            | Self::Struct
             | Self::Pydantic => Some(&[]),
         }
     }
@@ -276,7 +282,7 @@ impl StandardLib {
 /// Every dump reaches these through `Value::ModuleFunction`, encoded by variant
 /// name, so renaming a variant needs `#[serde(alias)]` (see `DUMP_VERSION`).
 /// Explicit discriminants are permanent module identity codes; never change or reuse them.
-#[monty_macros::explicit_discriminants(checksum = 0xdccb_3d66_242e_05f5)]
+#[monty_macros::explicit_discriminants(checksum = 0x8868_d68e_ae08_17ce)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, strum::EnumDiscriminants)]
 #[repr(u8)]
 pub(crate) enum ModuleFunctions {
@@ -322,6 +328,7 @@ pub(crate) enum ModuleFunctions {
     Sys(sys::SysFunctions) = 27,
     Descriptor(DescriptorMethod) = 29,
     Ast(ast::AstFunctions) = 30,
+    Struct(struct_::StructFunctions) = 31,
 }
 
 impl fmt::Display for ModuleFunctions {
@@ -356,6 +363,7 @@ impl fmt::Display for ModuleFunctions {
             Self::Statistics(func) => write!(f, "{func}"),
             Self::Io(func) => write!(f, "{func}"),
             Self::Ast(func) => write!(f, "{func}"),
+            Self::Struct(func) => write!(f, "{func}"),
             #[cfg(feature = "test-hooks")]
             Self::Gc(func) => write!(f, "{func}"),
             #[cfg(feature = "test-hooks")]
@@ -398,6 +406,7 @@ impl ModuleFunctions {
             Self::Statistics(_) => "statistics",
             Self::Io(_) => "_io",
             Self::Ast(_) => "ast",
+            Self::Struct(_) => "struct",
             #[cfg(feature = "test-hooks")]
             Self::Gc(_) => "gc",
             #[cfg(feature = "test-hooks")]
@@ -420,7 +429,7 @@ impl ModuleFunctions {
             Self::Re(functions) => re::call(vm, functions, args),
             Self::Unicodedata(functions) => unicodedata::call(vm, functions, args).map(CallResult::Value),
             Self::Itertools(functions) => itertools::call(vm, functions, args).map(CallResult::Value),
-            Self::Dataclasses(functions) => dataclasses::call(vm, functions, args).map(CallResult::Value),
+            Self::Dataclasses(functions) => dataclasses::call(vm, functions, args),
             Self::Functools(functions) => functools::call(vm, functions, args),
             Self::Base64(functions) => base64::call(vm, functions, args).map(CallResult::Value),
             Self::Binascii(functions) => binascii::call(vm, functions, args).map(CallResult::Value),
@@ -440,6 +449,7 @@ impl ModuleFunctions {
             Self::Statistics(functions) => statistics::call(vm, functions, args).map(CallResult::Value),
             Self::Io(functions) => _io::call(vm, functions, args),
             Self::Ast(functions) => ast::call(vm, functions, args).map(CallResult::Value),
+            Self::Struct(functions) => struct_::call(vm, functions, args).map(CallResult::Value),
             #[cfg(feature = "test-hooks")]
             Self::Gc(functions) => gc::call(vm, functions, args).map(CallResult::Value),
             #[cfg(feature = "test-hooks")]

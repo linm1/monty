@@ -6,6 +6,7 @@ use std::{
 };
 
 use monty_macros::pyattrs;
+use monty_types::{ResourceError, ResourceTracker};
 use serde::ser::SerializeStruct;
 
 use super::{DictItemsView, DictKeysView, DictValuesView, LazyHeapSet, PyTrait, repr::repr_should_truncate};
@@ -29,6 +30,7 @@ use crate::{
                 counter_most_common, counter_order, counter_total, counter_unary_op, counter_update_method,
             },
             defaultdict::defaultdict_missing,
+            ordered_dict::{ordered_dict_move_to_end, ordered_dict_popitem},
         },
         copy::{Memo, PyDeepCopy, deep_copy, deep_copy_pair},
     },
@@ -130,6 +132,10 @@ enum DictSpecial {
     /// inserting), and it adds `most_common`/`elements`/arithmetic on top of
     /// the dict surface.
     Counter,
+    /// A `collections.OrderedDict`: two of them compare in order, and it adds
+    /// `move_to_end` and `popitem(last=False)`.
+    /// Counts reorders, so an iterator notices one that leaves the length unchanged.
+    Ordered(u64),
 }
 
 impl DictKind {
@@ -149,6 +155,12 @@ impl DictKind {
     #[must_use]
     pub fn counter() -> Self {
         Self(Some(Box::new(DictSpecial::Counter)))
+    }
+
+    /// An `OrderedDict` kind.
+    #[must_use]
+    pub fn ordered() -> Self {
+        Self(Some(Box::new(DictSpecial::Ordered(0))))
     }
 
     /// Whether its factory retains an object in the interpreter heap.
@@ -287,6 +299,20 @@ impl Dict {
         matches!(self.kind.0.as_deref(), Some(DictSpecial::Counter))
     }
 
+    /// Returns whether this dict is an `OrderedDict`.
+    #[must_use]
+    pub fn is_ordered(&self) -> bool {
+        matches!(self.kind.0.as_deref(), Some(DictSpecial::Ordered(_)))
+    }
+
+    /// How often `move_to_end` has reordered this dict; always zero for other kinds.
+    fn reorders(&self) -> u64 {
+        match self.kind.0.as_deref() {
+            Some(DictSpecial::Ordered(reorders)) => *reorders,
+            _ => 0,
+        }
+    }
+
     /// Clones this dict's kind for a derived dict, taking a counted reference to
     /// a `defaultdict` factory.
     ///
@@ -300,6 +326,7 @@ impl Dict {
                 DictKind::defaultdict(factory.as_ref().map(|f| f.clone_with_heap(heap)))
             }
             Some(DictSpecial::Counter) => DictKind::counter(),
+            Some(DictSpecial::Ordered(_)) => DictKind::ordered(),
         }
     }
 
@@ -319,6 +346,7 @@ impl Dict {
             None => Type::Dict,
             Some(DictSpecial::Default(_)) => Type::DefaultDict,
             Some(DictSpecial::Counter) => Type::Counter,
+            Some(DictSpecial::Ordered(_)) => Type::OrderedDict,
         }
     }
 
@@ -328,7 +356,7 @@ impl Dict {
     pub fn default_factory(&self) -> Option<&Value> {
         match self.kind.0.as_deref() {
             Some(DictSpecial::Default(factory)) => factory.as_ref(),
-            None | Some(DictSpecial::Counter) => None,
+            None | Some(DictSpecial::Counter | DictSpecial::Ordered(_)) => None,
         }
     }
 
@@ -343,7 +371,7 @@ impl Dict {
         // defaultdict; the other arms are defensive.
         match self.kind.0.as_deref_mut() {
             Some(DictSpecial::Default(slot)) => mem::replace(slot, factory),
-            None | Some(DictSpecial::Counter) => {
+            None | Some(DictSpecial::Counter | DictSpecial::Ordered(_)) => {
                 // drop-lint: ignore drop types::dict::DictKind — Neither old kind can own a factory.
                 self.kind = DictKind::defaultdict(factory);
                 None
@@ -522,6 +550,23 @@ impl<'h> HeapRead<'h, Dict> {
             };
             defer_drop!(other_value, vm);
             if !value.py_eq(other_value, vm)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether two dicts of equal length list equal keys in the same order.
+    fn same_key_order(&self, other: &Self, vm: &mut VM<'h>) -> RunResult<bool> {
+        let iter = self.iter(vm)?;
+        defer_drop_mut!(iter, vm);
+        let other_iter = other.iter(vm)?;
+        defer_drop_mut!(other_iter, vm);
+        while let Some((key, _)) = iter.next(vm)? {
+            let Some((other_key, _)) = other_iter.next(vm)? else {
+                return Ok(false);
+            };
+            if !key.py_eq(other_key, vm)? {
                 return Ok(false);
             }
         }
@@ -1022,7 +1067,7 @@ impl<'h> HeapRead<'h, Dict> {
     /// Callers need the hash to insert with, and a dict key that will not hash
     /// is a `TypeError` naming the dict — the only two things that distinguish
     /// this from [`TableProbe::find_index`], which does the probing.
-    fn find_index_hash(&self, key: &Value, vm: &mut VM<'h>) -> RunResult<(Option<Slot>, u64)> {
+    pub(crate) fn find_index_hash(&self, key: &Value, vm: &mut VM<'h>) -> RunResult<(Option<Slot>, u64)> {
         let hash = dict_key_hash(key, vm)?;
         Ok((self.find_index(key, hash, vm)?, hash))
     }
@@ -1487,6 +1532,8 @@ impl<'h> PyTrait<'h> for HeapObjectRead<'h, Dict> {
         // other pairing is plain dict equality.
         if self.get(vm.heap).is_counter() && other.get(vm.heap).is_counter() {
             Ok(Some(counter_compare(self, &other, RichCompareOp::Eq, vm)?))
+        } else if self.get(vm.heap).is_ordered() && other.get(vm.heap).is_ordered() {
+            Ok(Some(self.eq_dict(&other, vm)? && self.same_key_order(&other, vm)?))
         } else {
             Ok(Some(self.eq_dict(&other, vm)?))
         }
@@ -1582,6 +1629,13 @@ impl<'h> PyTrait<'h> for HeapObjectRead<'h, Dict> {
             }
             f.write_str("Counter(")?;
             self.write_counter_map_repr(f, vm, heap_ids)?;
+            return Ok(f.write_char(')')?);
+        }
+        if self.get(vm.heap).is_ordered() {
+            f.write_str("OrderedDict(")?;
+            if !self.get(vm.heap).is_empty() {
+                self.write_map_repr(f, vm, heap_ids)?;
+            }
             return Ok(f.write_char(')')?);
         }
         self.write_map_repr(f, vm, heap_ids)
@@ -1749,7 +1803,7 @@ fn dict_copy<'h>(dict: &HeapRead<'h, Dict>, kind: DictKind, vm: &mut VM<'h>) -> 
 ///
 /// A defaultdict on either side wins the result's kind (its `__or__` and
 /// `__ror__` both build a defaultdict with its own factory, the left one
-/// first); otherwise the result is a plain dict, as `PyDict_Copy` of a
+/// first), and so does an `OrderedDict`; otherwise the result is a plain dict, as `PyDict_Copy` of a
 /// Counter is, so `Counter | dict` and `dict | Counter` are plain dicts.
 fn dict_or<'h>(left: &HeapRead<'h, Dict>, right: &Value, vm: &mut VM<'h>) -> RunResult<Option<Value>> {
     let Some(right_dict) = right.read_as::<Dict>(vm.heap) else {
@@ -1765,15 +1819,53 @@ fn dict_or<'h>(left: &HeapRead<'h, Dict>, right: &Value, vm: &mut VM<'h>) -> Run
     let (mut merged, vm) = merged_guard.into_parts();
     // Cloned after the merge, the only step that can fail, so the factory
     // reference a defaultdict kind holds needs no guard of its own.
-    let kind = if left.get(vm.heap).is_defaultdict() {
+    let keeps_kind = |dict: &Dict| dict.is_defaultdict() || dict.is_ordered();
+    let kind = if keeps_kind(left.get(vm.heap)) {
         left.get(vm.heap).cloned_kind(vm.heap)
-    } else if right_dict.get(vm.heap).is_defaultdict() {
+    } else if keeps_kind(right_dict.get(vm.heap)) {
         right_dict.get(vm.heap).cloned_kind(vm.heap)
     } else {
         DictKind::plain()
     };
     merged.set_kind(kind);
     Ok(Some(Value::allocate(merged, vm.heap)))
+}
+
+impl Dict {
+    /// Removes the first or last live entry of an `OrderedDict`.
+    pub(crate) fn pop_end(&mut self, last: bool) -> Option<(Value, Value)> {
+        let entry = if last {
+            self.table.pop_last()
+        } else {
+            self.table.pop_first()
+        };
+        entry.map(|entry| (entry.key, entry.value))
+    }
+
+    /// Moves the entry at `slot` to either end, keeping its stored key and hash.
+    ///
+    /// Moving to the front renumbers the table, so it is linear in the length.
+    /// Moving to the back can grow the table; the caller preflights that.
+    /// A move that changes nothing leaves active iterators valid, as in CPython.
+    pub(crate) fn move_slot_to_end(&mut self, slot: Slot, last: bool) {
+        if self.table.is_at_end(&slot, last) {
+            return;
+        }
+        if last {
+            let entry = self.table.remove(slot);
+            self.table.push(entry);
+        } else {
+            self.table.move_to_front(&slot);
+        }
+        if let Some(DictSpecial::Ordered(reorders)) = self.kind.0.as_deref_mut() {
+            *reorders += 1;
+        }
+    }
+
+    /// Preflights the growth of one insertion, or of one move to the back.
+    pub(crate) fn check_growth(&self, tracker: &ResourceTracker) -> Result<(), ResourceError> {
+        self.table.check_growth(tracker)
+    }
 }
 
 /// Implements Python's `dict.update([other], **kwargs)` method.
@@ -1977,6 +2069,9 @@ impl<'de> serde::Deserialize<'de> for Dict {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct DictIteratorState {
     dict: HeapId,
+    /// The [`Dict::reorders`] count pinned at construction.
+    #[serde(default)]
+    reorders: u64,
     /// Position and both of CPython's `dictiterobject` guards.
     #[serde(flatten)]
     cursor: TableCursor,
@@ -1990,7 +2085,12 @@ impl DictIteratorState {
     /// back with the heap borrow released, on an error too.
     fn step<'d>(&self, dict: &'d Dict) -> (TableCursor, RunResult<Option<&'d DictEntry>>) {
         let mut cursor = self.cursor.clone();
-        let entry = dict.table.step(&mut cursor);
+        let entry = if dict.reorders() == self.reorders || cursor.is_exhausted() {
+            dict.table.step(&mut cursor)
+        } else {
+            cursor.exhaust();
+            Err(ExcType::runtime_error_ordered_dict_mutated())
+        };
         (cursor, entry)
     }
 
@@ -2017,8 +2117,13 @@ macro_rules! impl_dict_iterator {
         impl $ty {
             /// Allocates an iterator retaining `dict`.
             pub(crate) fn allocate(dict: HeapId, expected_len: usize, vm: &mut VM<'_>) -> Value {
+                let HeapData::Dict(source) = vm.heap.get(dict) else {
+                    unreachable!("dict iterator must retain a dict")
+                };
+                let reorders = source.reorders();
                 let id = vm.heap.allocate($heap_variant(Self(DictIteratorState {
                     dict,
+                    reorders,
                     cursor: TableCursor::new(expected_len),
                 })));
                 vm.heap.inc_ref(dict);
@@ -2346,6 +2451,8 @@ impl<'heap> PyAttrs<'heap> for PyDictImpl {
     fn fromkeys(_name: StaticStrings, class: TypeRef, args: ArgValues, vm: &mut VM<'_>) -> RunResult<CallResult> {
         let kind = if class == Type::DefaultDict {
             DictKind::defaultdict(None)
+        } else if class == Type::OrderedDict {
+            DictKind::ordered()
         } else {
             DictKind::plain()
         };
@@ -2396,6 +2503,29 @@ impl<'heap> PyAttrs<'heap> for PyDefaultDictImpl {
         let key = args.get_one_arg("__missing__", vm.heap)?;
         defer_drop!(key, vm);
         defaultdict_missing(this, key, vm)
+    }
+}
+
+pub(crate) struct PyOrderedDictImpl;
+
+#[pyattrs]
+impl<'heap> PyAttrs<'heap> for PyOrderedDictImpl {
+    type Receiver = HeapObjectRead<'heap, Dict>;
+
+    #[pymethod(Copy)]
+    fn copy<'h>(this: &mut HeapObjectRead<'h, Dict>, args: ArgValues, vm: &mut VM<'h>) -> RunResult<Value> {
+        args.check_zero_args("OrderedDict.copy", vm.heap)?;
+        dict_copy(this, DictKind::ordered(), vm)
+    }
+
+    #[pymethod(Popitem)]
+    fn popitem<'h>(this: &mut HeapObjectRead<'h, Dict>, args: ArgValues, vm: &mut VM<'h>) -> RunResult<Value> {
+        ordered_dict_popitem(this, args, vm)
+    }
+
+    #[pymethod(MoveToEnd)]
+    fn move_to_end<'h>(this: &mut HeapObjectRead<'h, Dict>, args: ArgValues, vm: &mut VM<'h>) -> RunResult<Value> {
+        ordered_dict_move_to_end(this, args, vm)
     }
 }
 

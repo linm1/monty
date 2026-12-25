@@ -42,6 +42,8 @@ pub(super) fn module_function(value: ModuleFunctions) -> u128 {
                 DataclassesFunctions::Dataclass => indices_payload(&[module, 0]),
                 DataclassesFunctions::IsDataclass => indices_payload(&[module, 1]),
                 DataclassesFunctions::Field => indices_payload(&[module, 2]),
+                DataclassesFunctions::Asdict => indices_payload(&[module, 4]),
+                DataclassesFunctions::AsdictInner => indices_payload(&[module, 5]),
                 DataclassesFunctions::Configured(options) => {
                     indices_payload(&[module, 3, u32::from(options.eq), u32::from(options.frozen)])
                 }
@@ -66,6 +68,7 @@ pub(super) fn module_function(value: ModuleFunctions) -> u128 {
         ModuleFunctions::Statistics(function) => function as u32,
         ModuleFunctions::Io(function) => function as u32,
         ModuleFunctions::Ast(function) => function as u32,
+        ModuleFunctions::Struct(function) => function as u32,
         #[cfg(feature = "test-hooks")]
         ModuleFunctions::Gc(function) => function as u32,
         #[cfg(feature = "test-hooks")]

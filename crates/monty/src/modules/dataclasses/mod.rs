@@ -8,12 +8,14 @@
 //!
 //! See `limitations/dataclasses.md` for divergences from CPython.
 
+mod asdict;
 mod field;
 mod legacy;
 mod method;
 mod options;
 
 pub(crate) use self::{
+    asdict::ASDICT_SOURCE,
     field::DataclassField,
     legacy::{LEGACY_DUMP_VERSION, upgrade_legacy_classes},
     method::{
@@ -28,7 +30,7 @@ use self::{
 };
 use crate::{
     args::{ArgValues, FromArgs},
-    bytecode::VM,
+    bytecode::{CallResult, VM},
     defer_drop,
     exception_private::{ExcType, ExcTypeExt, RunError, RunResult, SimpleException},
     heap::{DropGuard, DropWithContext, Heap, HeapData, HeapId, HeapRead, HeapReadMut, HeapReadOutput, HeapReader},
@@ -59,6 +61,11 @@ pub(crate) enum DataclassesFunctions {
     /// `field(...)` — builds the `Field` a class body binds and the decorator
     /// then adopts.
     Field,
+    /// `asdict(obj, *, dict_factory=dict)`.
+    Asdict,
+    /// The recursion step `asdict` passes to its frozen implementation.
+    #[strum(serialize = "_asdict_inner")]
+    AsdictInner,
     /// The decorator `@dataclass(...)` returns while it waits for the class,
     /// carrying the bound options so `d = dataclass(frozen=True)` then `@d`
     /// works. Named for the user-visible decorator, not the variant.
@@ -89,6 +96,11 @@ pub fn create_module(vm: &mut VM<'_>) -> Module {
         Value::ModuleFunction(ModuleFunctions::Dataclasses(DataclassesFunctions::Field)),
         vm,
     );
+    module.set_attr(
+        StaticStrings::Asdict,
+        Value::ModuleFunction(ModuleFunctions::Dataclasses(DataclassesFunctions::Asdict)),
+        vm,
+    );
     // `MISSING` is a bare sentinel compared by identity, so it needs no state
     // beyond its name — a `Marker` like `sys.stdout`, with a type of its own.
     module.set_attr(
@@ -100,8 +112,10 @@ pub fn create_module(vm: &mut VM<'_>) -> Module {
 }
 
 /// Dispatches a `dataclasses` module function call.
-pub(super) fn call(vm: &mut VM<'_>, func: DataclassesFunctions, args: ArgValues) -> RunResult<Value> {
-    match func {
+pub(super) fn call(vm: &mut VM<'_>, func: DataclassesFunctions, args: ArgValues) -> RunResult<CallResult> {
+    let result = match func {
+        DataclassesFunctions::Asdict => return asdict::asdict(vm, args),
+        DataclassesFunctions::AsdictInner => return asdict::asdict_inner(vm, args),
         DataclassesFunctions::Dataclass => dataclass_decorator(vm, args),
         DataclassesFunctions::IsDataclass => is_dataclass(vm, args),
         DataclassesFunctions::Field => field::field(vm, args),
@@ -110,7 +124,8 @@ pub(super) fn call(vm: &mut VM<'_>, func: DataclassesFunctions, args: ArgValues)
             let ConfiguredArgs { cls } = ConfiguredArgs::from_args(args, vm)?;
             apply_dataclass(vm, cls, options)
         }
-    }
+    };
+    result.map(CallResult::Value)
 }
 
 /// The `@dataclass` decorator, in both spellings: applied bare the class

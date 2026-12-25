@@ -371,11 +371,15 @@ pub(crate) enum PostConversionEffect {
         args: ArgValues,
     },
     /// Preserve `open()`'s filename while the returned handle supplies the I/O target,
-    /// and apply the `newline` argument, whose value CPython validates after the open.
+    /// and apply the `newline`, `encoding` and `errors` arguments, which CPython validates after the open.
     OpenName {
         name: FileName,
         #[serde(default)]
         newline: Option<String>,
+        #[serde(default)]
+        encoding: Option<String>,
+        #[serde(default)]
+        errors: Option<String>,
     },
     /// Seed a `random` generator from the host's `os.urandom` reply, then
     /// answer `None` (`seed()`) or re-run the draw that found it unseeded

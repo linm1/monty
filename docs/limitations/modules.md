@@ -92,6 +92,7 @@ A worker older than the option ignores it, so its sessions raise `NameError`.
 | `statistics`    | [statistics.md](statistics.md)        |
 | `string`        | [string.md](string.md)                |
 | `sys`           | [sys.md](sys.md)                      |
+| `struct`        | [struct.md](struct.md)                |
 | `textwrap`      | [vendored](#vendored-cpython-modules) |
 | `this`          | [vendored](#vendored-cpython-modules) |
 | `time`          | [time.md](time.md)                    |
@@ -102,7 +103,7 @@ A worker older than the option ignores it, so its sessions raise `NameError`.
 | `unicodedata`   | [unicodedata.md](unicodedata.md)      |
 
 `collections` is importable and exposes `deque`, `Counter`, `defaultdict`,
-and `namedtuple`; `OrderedDict`, `ChainMap`, and the `UserDict` / `UserList`
+`OrderedDict` and `namedtuple`; `ChainMap` and the `UserDict` / `UserList`
 / `UserString` wrappers are missing (see [collections.md](collections.md)).
 
 A `gc` module exposing `collect()` / `enable()` / `disable()` is compiled
@@ -116,7 +117,7 @@ Common modules that are *not* importable in Monty (non-exhaustive):
 `ctypes`, `enum`, `fractions`,
 `hmac`, `http`, `inspect`,
 `logging`, `multiprocessing`, `pickle`, `queue`,
-`socket`, `struct`, `subprocess`, `tempfile`, `threading`,
+`socket`, `subprocess`, `tempfile`, `threading`,
 `traceback`, `unittest`, `urllib`, `uuid`, `warnings`, `weakref`,
 `zipfile`, `zlib`.
 

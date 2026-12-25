@@ -3,7 +3,8 @@ name: linux binary
 on:
   push:
     branches:
-      - feat/linux-cli-binary
+      - main
+  pull_request: {}
   workflow_dispatch:
 
 permissions: {}

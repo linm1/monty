@@ -404,6 +404,39 @@ impl<E: TableEntry> PyHashTable<E> {
         Some(self.tombstone_at(slot))
     }
 
+    /// Tombstones and returns the first live entry, if any.
+    ///
+    /// Each call scans the leading tombstones, so they are compacted once there are
+    /// about `sqrt(slots)` of them, which balances the scans against the compactions.
+    pub(crate) fn pop_first(&mut self) -> Option<E> {
+        let slot = self.entries.iter().position(E::is_live)?;
+        let entry = self.tombstone_at(slot);
+        if slot >= COMPACT_MIN_SLOTS && slot > self.entries.len() / slot {
+            self.compact();
+        }
+        Some(entry)
+    }
+
+    /// Whether the entry at `slot` is the last live one, or the first if `last` is false.
+    pub(crate) fn is_at_end(&self, slot: &Slot, last: bool) -> bool {
+        let end = if last {
+            self.entries.iter().rposition(E::is_live)
+        } else {
+            self.entries.iter().position(E::is_live)
+        };
+        end == Some(slot.0)
+    }
+
+    /// Moves the entry at `slot` before all others, renumbering every slot.
+    ///
+    /// Reuses the slot it vacates, so it allocates nothing.
+    pub(crate) fn move_to_front(&mut self, slot: &Slot) {
+        let entry = self.tombstone_at(slot.0);
+        self.entries.retain(E::is_live);
+        self.entries.insert(0, entry);
+        self.reindex();
+    }
+
     /// Takes every live entry out, leaving the table empty.
     ///
     /// The entries are returned rather than dropped because they own heap
@@ -967,6 +1000,16 @@ impl TableCursor {
             exhausted: false,
             size_changed: false,
         }
+    }
+
+    /// Ends the walk, as an error CPython does not repeat leaves its iterator.
+    pub(crate) fn exhaust(&mut self) {
+        self.exhausted = true;
+    }
+
+    /// Whether a step has reached the end, after which no guard is checked.
+    pub(crate) fn is_exhausted(&self) -> bool {
+        self.exhausted
     }
 
     /// Entries not yet yielded, for `__length_hint__`.

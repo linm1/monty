@@ -4,8 +4,8 @@ name: CodSpeed
 # all its instruments; separate workflows made separate runs, and a PR could then be
 # compared against a main run that lacked its instrument and carried stale values.
 #
-# Simulation and memory run everywhere. Walltime needs the CodSpeed bare-metal runner,
-# so it is opt-in on a PR through the `Full Codspeed` label, and `labeled` is a trigger.
+# Simulation and memory run everywhere. Walltime is opt-in on a PR through the
+# `Full Codspeed` label, and `labeled` is a trigger.
 on:
   push:
     branches:
@@ -83,7 +83,7 @@ jobs:
           save-if: ${{ env.SAVE_CI_CACHE }}
 
       - name: Install cargo-codspeed
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.91.8
         with:
           tool: cargo-codspeed@5.0.1
 
@@ -104,7 +104,7 @@ jobs:
 
       # Disable ASLR for benchmark processes and their worker children.
       - name: Run benchmarks
-        uses: CodSpeedHQ/action@v5.8.0
+        uses: CodSpeedHQ/action@v5.8.3
         with:
           mode: ${{ matrix.mode }}
           run: setarch $(uname -m) -R cargo codspeed run -p monty-bench
@@ -135,7 +135,7 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ env.SAVE_CI_CACHE }}
 
-      # manylinux keeps the executable compatible with the Ubuntu 22.04 runner.
+      # manylinux keeps the executable compatible with the benchmark runner.
       - name: Build release worker wheel
         uses: PyO3/maturin-action@v1.51.0
         with:
@@ -160,8 +160,9 @@ jobs:
   walltime:
     name: Run benchmarks (walltime)
     needs: [build-worker-aarch64]
-    # Keep the baseline on the same bare-metal Graviton hardware.
-    runs-on: codspeed-macro-arm64-graviton-ubuntu-22-04
+    # CodSpeed macro runners are not available to personal accounts, so walltime runs on a
+    # GitHub-hosted arm64 runner; expect much more noise than on bare metal.
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
       id-token: write
@@ -184,7 +185,7 @@ jobs:
           save-if: ${{ env.SAVE_CI_CACHE }}
 
       - name: Install cargo-codspeed
-        uses: taiki-e/install-action@v2.90.8
+        uses: taiki-e/install-action@v2.91.8
         with:
           tool: cargo-codspeed@5.0.1
 
@@ -204,7 +205,7 @@ jobs:
       # Fixed malloc thresholds prevent earlier benchmarks from changing later costs.
       # Disable ASLR for benchmark processes and their worker children.
       - name: Run benchmarks
-        uses: CodSpeedHQ/action@v5.8.0
+        uses: CodSpeedHQ/action@v5.8.3
         with:
           mode: walltime
           run: setarch $(uname -m) -R cargo codspeed run -p monty-bench

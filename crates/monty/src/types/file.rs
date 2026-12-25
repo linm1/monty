@@ -54,10 +54,9 @@
 //!   exception. The file is closed on exit on both the success and exception
 //!   paths.
 //! - Update modes other than binary `w+b` / `wb+` are rejected at parse time.
-//! - The `encoding` and `errors` arguments to `open()` are accepted only at
-//!   their CPython defaults (with `encoding="utf-8"` as a documented no-op).
-//!   Text I/O is whole-file UTF-8 with no error handlers; `newline` is
-//!   honoured in full ([`Newline`]).
+//! - `encoding` is limited to the codecs in [`Codec`]. Strict UTF-8 text uses the
+//!   host's text calls; anything else transfers bytes and converts them here
+//!   ([`TextEncoding`]). `newline` is honoured in full ([`Newline`]).
 //! - Bytes paths are decoded as UTF-8 instead of using CPython's
 //!   `os.fsdecode` / filesystem-encoding behavior.
 //! - `tell()` in text mode returns a char index, not CPython's opaque byte
@@ -77,7 +76,7 @@ use std::{
 
 use monty_macros::pyattrs;
 use monty_types::{
-    MontyObject, MontyPath, OsFunctionCall, PathBytesDataArgs, PathStringDataArgs, WriteBytesAtArgs,
+    MontyObject, MontyPath, OsFunctionCall, PathBytesDataArgs, PathStringDataArgs, ResourceTracker, WriteBytesAtArgs,
     unstable::MontyNode,
 };
 
@@ -91,6 +90,7 @@ use super::{
 use crate::{
     args::ArgValues,
     bytecode::{CallResult, VM},
+    codecs::{Codec, Endian},
     defer_drop,
     exception_private::{ExcType, ExcTypeExt, RunError, RunResult, SimpleException},
     heap::{DropGuard, Heap, HeapData, HeapId, HeapItem, HeapObjectRead, HeapReadMut, HeapReadOutput},
@@ -126,6 +126,84 @@ impl fmt::Display for FileName {
         match self {
             Self::Str(name) => StringRepr(name).fmt(f),
             Self::Bytes(name) => bytes_repr_fmt(name, f),
+        }
+    }
+}
+
+/// The `encoding` and `errors` arguments of a text file that is not plain strict UTF-8.
+///
+/// Such a file moves bytes across the host boundary and converts them in the
+/// sandbox. `encoding` is kept as passed, for the attribute of that name, and `errors`
+/// is only looked up when a handler is needed, as in CPython.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct TextEncoding {
+    encoding: String,
+    codec: Codec,
+    errors: String,
+    /// Set by the first write, which is the one that carries a BOM. The position
+    /// cannot tell, since a seek moves it while writes keep appending.
+    written: bool,
+}
+
+impl TextEncoding {
+    /// Resolves the `open()` arguments, returning `None` for strict UTF-8, which
+    /// needs no conversion. Raises CPython's `LookupError` for an unknown encoding.
+    fn resolve(encoding: Option<String>, errors: Option<String>) -> RunResult<Option<Self>> {
+        let encoding = encoding
+            .filter(|name| name != "locale")
+            .unwrap_or_else(|| "utf-8".to_owned());
+        let errors = errors.unwrap_or_else(|| "strict".to_owned());
+        match Codec::find(&encoding) {
+            None => Err(ExcType::lookup_error_unknown_encoding(&encoding)),
+            Some(Codec::Utf8) if errors == "strict" => Ok(None),
+            Some(codec) => Ok(Some(Self {
+                encoding,
+                codec,
+                errors,
+                written: false,
+            })),
+        }
+    }
+
+    /// Encodes one write. A bare `utf-16`/`utf-32` file gets its BOM only at the start, so mode `a`
+    /// is refused for them: the existing length, which decides whether to write a BOM, is unknown here.
+    fn encode_write(&self, text: &str, append_mode: bool, tracker: &ResourceTracker) -> RunResult<Vec<u8>> {
+        let codec = match self.codec {
+            Codec::Utf16(None) | Codec::Utf32(None) if append_mode => {
+                return Err(ExcType::not_implemented(format!(
+                    "appending text with encoding '{}' is not supported, name its byte order",
+                    self.encoding
+                ))
+                .into());
+            }
+            Codec::Utf16(None) if self.written => Codec::Utf16(Some(Endian::Little)),
+            Codec::Utf32(None) if self.written => Codec::Utf32(Some(Endian::Little)),
+            codec => codec,
+        };
+        codec.encode(text, &self.errors, tracker)
+    }
+
+    /// Decodes a whole file. Text files need the BOM of a bare `utf-16`/`utf-32`, which
+    /// `bytes.decode()` does not, so a missing one is an error whatever `errors` says.
+    fn decode_file(&self, bytes: &[u8], tracker: &ResourceTracker) -> RunResult<String> {
+        let (name, unit, has_bom) = match self.codec {
+            Codec::Utf16(None) => (
+                "utf-16",
+                2,
+                bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]),
+            ),
+            Codec::Utf32(None) => (
+                "utf-32",
+                4,
+                bytes.starts_with(&[0xFF, 0xFE, 0, 0]) || bytes.starts_with(&[0, 0, 0xFE, 0xFF]),
+            ),
+            _ => ("", 0, true),
+        };
+        if has_bom || bytes.len() < unit {
+            self.codec.decode(bytes, &self.errors, tracker)
+        } else {
+            let reason = "Stream does not start with BOM";
+            Err(ExcType::unicode_decode_error(name, bytes, 0, unit, reason))
         }
     }
 }
@@ -196,6 +274,9 @@ pub(crate) struct OpenFile {
     /// ignore it (their lines end at `\n`), as do host-injected handles.
     #[serde(default)]
     newline: Newline,
+    /// Set for text files whose content is not strict UTF-8 (see [`TextEncoding`]).
+    #[serde(default)]
+    text_encoding: Option<TextEncoding>,
     /// Selects append after the first text write. Binary writes use their cursor.
     /// Truncating modes start `true` because `open()` already emptied the file.
     first_write_done: bool,
@@ -305,6 +386,7 @@ impl OpenFile {
             name: None,
             mode,
             newline: Newline::default(),
+            text_encoding: None,
             first_write_done: mode.truncate(),
             closed: false,
             position,
@@ -457,7 +539,10 @@ impl<'h> PyTrait<'h> for HeapObjectRead<'h, OpenFile> {
             ),
             StaticStrings::Mode => Value::from_str(file.mode.as_str().to_owned(), vm.heap),
             StaticStrings::Closed => Value::Bool(file.closed),
-            StaticStrings::Encoding if !file.mode.is_binary() => Value::from_str("utf-8", vm.heap),
+            StaticStrings::Encoding if !file.mode.is_binary() => {
+                let encoding = file.text_encoding.as_ref().map_or("utf-8", |text| &text.encoding);
+                Value::from_str(encoding, vm.heap)
+            }
             _ => {
                 return Ok(None);
             }
@@ -644,7 +729,7 @@ impl<'h> HeapObjectRead<'h, OpenFile> {
     pub(crate) fn buffer_load_call(&self, vm: &mut VM<'h>, effect: PostConversionEffect) -> CallResult {
         let file = self.get(vm.heap);
         let path = MontyPath::new(file.path().to_owned());
-        let call = if file.mode.is_binary() {
+        let call = if file.mode.is_binary() || file.text_encoding.is_some() {
             OsFunctionCall::ReadBytes(path)
         } else {
             OsFunctionCall::ReadText(path)
@@ -713,7 +798,7 @@ impl<'h> HeapObjectRead<'h, OpenFile> {
     /// Builds the one-shot write or append for an already validated payload,
     /// with the position update armed for the host's reply.
     fn dispatch_write(&mut self, vm: &mut VM<'h>, payload: WritePayload, result_none: bool) -> RunResult<CallResult> {
-        let (path, append, positional, newline, previous_position, previous_length) = {
+        let (path, append, append_mode, positional, newline, previous_position, previous_length) = {
             let file = self.get(vm.heap);
             // `first_write_done` is flipped in `apply_write_position`, only once
             // the host confirms the write — a rejected or host-failed write must
@@ -722,6 +807,7 @@ impl<'h> HeapObjectRead<'h, OpenFile> {
             (
                 MontyPath::new(file.path().to_owned()),
                 append,
+                file.mode.is_append(),
                 file.mode.is_binary() && !file.mode.is_append(),
                 file.newline,
                 file.position,
@@ -777,14 +863,30 @@ impl<'h> HeapObjectRead<'h, OpenFile> {
             WritePayload::Text(text) => {
                 let tracker = vm.heap.tracker();
                 let (text, original_length) = newline.translate_write(text, tracker)?;
-                // The worker still holds the payload while encoding the call into a frame.
-                check_estimated_size(text.len(), tracker)?;
-                text_length = original_length.map(|length| u64::try_from(length).expect("usize fits in u64"));
-                let args = PathStringDataArgs { path, data: text };
-                if append {
-                    OsFunctionCall::AppendText(args)
+                let encoding = self.get(vm.heap).text_encoding.as_ref();
+                if let Some(encoding) = encoding {
+                    let data = encoding.encode_write(&text, append_mode, tracker)?;
+                    check_estimated_size(data.len(), tracker)?;
+                    // The host counts bytes here, so `write()` reports the characters itself.
+                    let length = original_length.unwrap_or_else(|| bytecount::num_chars(text.as_bytes()));
+                    text_length = Some(u64::try_from(length).expect("usize fits in u64"));
+                    payload_length = Some(data.len() as u64);
+                    let args = PathBytesDataArgs { path, data };
+                    if append {
+                        OsFunctionCall::AppendBytes(args)
+                    } else {
+                        OsFunctionCall::WriteBytes(args)
+                    }
                 } else {
-                    OsFunctionCall::WriteText(args)
+                    // The worker still holds the payload while encoding the call into a frame.
+                    check_estimated_size(text.len(), tracker)?;
+                    text_length = original_length.map(|length| u64::try_from(length).expect("usize fits in u64"));
+                    let args = PathStringDataArgs { path, data: text };
+                    if append {
+                        OsFunctionCall::AppendText(args)
+                    } else {
+                        OsFunctionCall::WriteText(args)
+                    }
                 }
             }
         };
@@ -921,19 +1023,32 @@ fn inc_ref_for_pending_oscall(vm: &VM<'_>, file_id: HeapId) {
     vm.heap.inc_ref(file_id);
 }
 
-/// Attaches the caller's filename and `newline` mode to the host-returned file
+/// Attaches the caller's filename and text options to the host-returned file
 /// without changing its I/O target.
 ///
-/// CPython validates `newline` while building the `TextIOWrapper`, after the
+/// CPython validates `newline`, then `encoding`, while building the `TextIOWrapper`, after the
 /// file is open, so an illegal value still creates or truncates the file and
 /// a missing file raises `FileNotFoundError` first; checking here matches that.
 pub(crate) fn apply_open_name(
     name: FileName,
     newline: Option<String>,
+    encoding: Option<String>,
+    errors: Option<String>,
     value: Value,
     vm: &mut VM<'_>,
 ) -> RunResult<Value> {
     let parsed = newline.as_deref().map_or(Some(Newline::default()), Newline::parse);
+    let text_encoding = if parsed.is_some() {
+        match TextEncoding::resolve(encoding, errors) {
+            Ok(text_encoding) => text_encoding,
+            Err(err) => {
+                value.drop_with(vm);
+                return Err(err);
+            }
+        }
+    } else {
+        None
+    };
     if let Some(parsed) = parsed
         && let Some(file) = value.read_as::<OpenFile>(vm.heap)
     {
@@ -943,6 +1058,7 @@ pub(crate) fn apply_open_name(
         }
         file.name = Some(name);
         file.newline = parsed;
+        file.text_encoding = text_encoding;
         Ok(value)
     } else {
         value.drop_with(vm);
@@ -1049,6 +1165,10 @@ fn install_buffer<'h>(file: &HeapReadMut<'h, OpenFile>, result: Value, vm: &mut 
         let f = file.get(vm.heap);
         !f.mode.is_binary() && f.newline.translates_on_read()
     };
+    let decoded = decode_content(file, result, vm)?;
+    if let Some(decoded) = decoded {
+        mem::replace(result, decoded).drop_with(vm);
+    }
 
     let replacement = match &*result {
         Value::InternString(_) | Value::InlineString(_) => {
@@ -1093,6 +1213,18 @@ fn install_buffer<'h>(file: &HeapReadMut<'h, OpenFile>, result: Value, vm: &mut 
     // Populate the cache so the upcoming slice (and every later read) starts
     // from a known byte position and length without re-scanning the buffer.
     populate_buffer_meta(file, vm)
+}
+
+/// Decodes the bytes read for a file with a [`TextEncoding`]; `None` when there is nothing to convert.
+fn decode_content<'h>(file: &HeapReadMut<'h, OpenFile>, content: &Value, vm: &VM<'h>) -> RunResult<Option<Value>> {
+    let Some(text_encoding) = &file.get(vm.heap).text_encoding else {
+        return Ok(None);
+    };
+    let PyValue::Bytes(bytes) = content.py_value(vm) else {
+        return Err(RunError::internal("decode_content: OS result must be bytes"));
+    };
+    let text = text_encoding.decode_file(bytes.as_slice(vm), vm.heap.tracker())?;
+    Ok(Some(allocate_string_on_heap(text, vm.heap)))
 }
 
 /// The next line of a loaded buffer for the iterator protocol: `None` at EOF
@@ -1202,6 +1334,9 @@ pub(crate) fn apply_write_position(
     // at dispatch time so a rejected or host-failed write leaves the file in
     // its pre-call state (see `OpenFile::write`).
     f.first_write_done = true;
+    if let Some(encoding) = &mut f.text_encoding {
+        encoding.written = true;
+    }
     drop(file);
 
     let (result, vm) = result_guard.into_parts();
@@ -1665,14 +1800,6 @@ fn empty_result(binary: bool, vm: &VM<'_>) -> Value {
         Bytes::allocate(Vec::new(), vm.heap)
     } else {
         Value::from_str("", vm.heap)
-    }
-}
-
-/// An owned copy of a Python `str`, or `None` for any other type.
-pub(crate) fn extract_str_payload(data: &Value, vm: &VM<'_>) -> Option<String> {
-    match data.py_value(vm) {
-        PyValue::Str(text) => Some(text.as_str(vm).to_owned()),
-        _ => None,
     }
 }
 

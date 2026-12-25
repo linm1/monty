@@ -1625,6 +1625,34 @@ r = tuple(right)
     }
 }
 
+/// `asdict()` recurses through frozen frames, which must still honour the configured limit.
+#[test]
+fn asdict_honours_the_recursion_limit() {
+    let code = r"
+from dataclasses import asdict, dataclass
+
+@dataclass
+class Box:
+    item: object
+
+def nested(depth):
+    item = 0
+    for _ in range(depth):
+        item = [item]
+    return Box(item)
+
+asdict(nested(30))
+asdict(nested(60))
+";
+    let mut run = MontyRun::new(code.to_owned(), "test.py", vec![], CompileOptions::default()).unwrap();
+    let limits = ResourceLimits::default().max_recursion_depth(50);
+    let exc = run
+        .run(vec![], ResourceTracker::new(limits), PrintWriter::Disabled)
+        .unwrap_err();
+    assert_eq!(exc.exc_type(), ExcType::RecursionError);
+    assert_eq!(exc.traceback()[0].start.line, 15);
+}
+
 #[test]
 fn timeout_on_entry_to_native_deque_copy_and_comparison() {
     let mut repl = MontyRepl::new("test.py", ResourceTracker::default(), CompileOptions::default());

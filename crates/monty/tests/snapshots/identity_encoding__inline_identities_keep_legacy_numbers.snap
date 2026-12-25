@@ -91,6 +91,7 @@ re.PatternError: 2106538
 binascii.Error: 2106570
 binascii.Incomplete: 2106602
 statistics.StatisticsError: 2106634
+struct.error: 2107370
 _csv.Error: 2106666
 decimal.DecimalException: 2106698
 decimal.Clamped: 2106730

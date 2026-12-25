@@ -2004,15 +2004,6 @@ The type checker sees CPython-only methods even when Monty excludes them.
          self.assertEqual(list(i), [1, 2, 0])
 --- a/test/test_json/test_decode.py
 +++ b/test/test_json/test_decode.py
-@@ -74,7 +74,7 @@
- 
- 
-     def test_object_pairs_hook(self):
--        from collections import OrderedDict
-+        from collections import OrderedDict  # ty: ignore[missing-module-member]
- 
-         s = '{"xkd":1, "kcw":2, "art":3, "hxm":4, "qrt":5, "pad":6, "hoy":7}'
-         p = [("xkd", 1), ("kcw", 2), ("art", 3), ("hxm", 4),
 @@ -105,10 +105,10 @@
  
          # Nested array in inner structure with object_hook
@@ -2064,15 +2055,6 @@ The type checker sees CPython-only methods even when Monty excludes them.
  
          for encoding, bom in [
                  ('utf-8', codecs.BOM_UTF8),
-@@ -133,7 +133,7 @@
-         self.assertEqual(self.loads(b'57'), 57)
- 
-     def test_object_pairs_hook_with_unicode(self):
--        from collections import OrderedDict
-+        from collections import OrderedDict  # ty: ignore[missing-module-member]
- 
-         s = '{"xkd":1, "kcw":2, "art":3, "hxm":4, "qrt":5, "pad":6, "hoy":7}'
-         p = [("xkd", 1), ("kcw", 2), ("art", 3), ("hxm", 4),
 --- a/test/test_named_expressions.py
 +++ b/test/test_named_expressions.py
 @@ -753,7 +753,7 @@

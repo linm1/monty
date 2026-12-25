@@ -486,6 +486,8 @@ impl Type {
             Self::ByteArray => 182,
             Self::ByteArrayIterator => 183,
             Self::BufferError => 184,
+            Self::OrderedDict => 185,
+            Self::StructError => 186,
         }
     }
 
@@ -756,6 +758,13 @@ native_types! {
         .class_getitem()
         .sync_iterable()
         .ctor(Constructor::Call(collections::counter_init)),
+    /// `collections.OrderedDict` — a `dict` with order-sensitive equality (also a `DictKind`).
+    OrderedDict("collections.OrderedDict", Dict)
+        .attrs(<super::dict::PyOrderedDictImpl as PyAttrs<'static>>::TABLE)
+        .basetype()
+        .class_getitem()
+        .sync_iterable()
+        .ctor(Constructor::Call(collections::ordered_dict_init)),
     DictKeys("dict_keys")
         .attrs(<super::dict_view::PyDictKeysViewImpl as PyAttrs<'static>>::TABLE)
         .sync_iterable(),
@@ -1278,6 +1287,9 @@ native_types! {
     /// older code. Monty exposes it for the same reason.
     BinasciiIncomplete("binascii.Incomplete", Exception)
         .exc(ExcType::BinasciiIncomplete),
+    /// `struct.error` - raised for malformed formats and data that does not fit one.
+    StructError("struct.error", Exception)
+        .exc(ExcType::StructError),
     /// `csv.Error` - raised by the `csv` readers and writers for malformed data
     /// and unknown dialect names.
     ///

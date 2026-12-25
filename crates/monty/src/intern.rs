@@ -635,6 +635,8 @@ pub enum StaticStrings {
     AsTuple,
     /// `time.asctime()` function.
     Asctime,
+    /// `dataclasses.asdict()` function.
+    Asdict,
     /// `math.asin()` function.
     Asin,
     /// `math.asinh()` function.
@@ -753,6 +755,8 @@ pub enum StaticStrings {
     /// `io.BufferedWriter` file class.
     #[strum(serialize = "BufferedWriter")]
     BufferedWriter,
+    /// `buffer` parameter of `struct.unpack_from()`.
+    Buffer,
     /// Kwarg name `buffering` — `open(buffering=...)`.
     Buffering,
     /// `sys.builtin_module_names` attribute.
@@ -789,6 +793,8 @@ pub enum StaticStrings {
     /// `typing.Callable` marker.
     #[strum(serialize = "Callable")]
     Callable,
+    /// `struct.calcsize()` function.
+    Calcsize,
     /// `asyncio.Task.cancel()` method.
     Cancel,
     /// `asyncio.Task.cancelled()` method.
@@ -1053,6 +1059,8 @@ pub enum StaticStrings {
     /// `csv.DictReader` class.
     #[strum(serialize = "DictReader")]
     DictReader,
+    /// `dict_factory` parameter of `dataclasses.asdict()`.
+    DictFactory,
     /// `typing.Dict` marker.
     #[strum(serialize = "Dict")]
     DictType,
@@ -2243,6 +2251,8 @@ pub enum StaticStrings {
     Lambd,
     /// `last_node` parameter of `hashlib.blake2b()`.
     LastNode,
+    /// `last` parameter of the `OrderedDict` methods.
+    Last,
     #[strum(serialize = "lazy_modules")]
     LazyModules,
     /// `math.lcm()` function.
@@ -2495,6 +2505,8 @@ pub enum StaticStrings {
     /// `Counter.most_common()` method.
     #[strum(serialize = "most_common")]
     MostCommon,
+    /// `OrderedDict.move_to_end()` method.
+    MoveToEnd,
     /// `type.mro()` method.
     Mro,
     /// `msg` key of a `ValidationError.errors()` entry.
@@ -2602,6 +2614,9 @@ pub enum StaticStrings {
     Optional,
     /// `@dataclass(order=...)`.
     Order,
+    /// The `collections.OrderedDict` type.
+    #[strum(serialize = "OrderedDict")]
+    OrderedDict,
     /// Module name for `import os`.
     Os,
     /// `os.fspath()` function — distinct from `Fspath` (`__fspath__`).
@@ -2627,6 +2642,8 @@ pub enum StaticStrings {
     Pad,
     /// `padded=` in the URL-safe Base64 codecs.
     Padded,
+    /// `struct.pack()` function.
+    Pack,
     /// `itertools.pairwise()` function.
     Pairwise,
     /// `os.pardir` constant name.
@@ -3180,6 +3197,8 @@ pub enum StaticStrings {
     /// Named-tuple type name of a `time` module `struct_time`.
     #[strum(serialize = "time.struct_time")]
     StructTime,
+    /// The `struct` module.
+    Struct,
     /// `re.sub()` / `pattern.sub()` method
     Sub,
     /// `decimal.Subnormal` signal.
@@ -3416,6 +3435,10 @@ pub enum StaticStrings {
     UnixDialect,
     /// `Path.unlink()` and `os.unlink()` — yields a host call.
     Unlink,
+    /// `struct.unpack()` function.
+    Unpack,
+    /// `struct.unpack_from()` function.
+    UnpackFrom,
     /// `@dataclass(unsafe_hash=...)`.
     UnsafeHash,
     /// `io.UnsupportedOperation` exception class.

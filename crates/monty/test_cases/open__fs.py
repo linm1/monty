@@ -99,9 +99,8 @@ assert bytes_path_file.read() == 'hello world\n'
 bytes_path_file.close()
 
 # === All eight positional args accepted at CPython defaults ===
-# Monty only honors `file`, `mode` and `newline`; the other five must be at their
-# CPython defaults (encoding='utf-8' is also accepted as a documented no-op since
-# Monty already uses UTF-8).
+# `buffering`, `closefd` and `opener` must be at their CPython defaults; `open__encoding.py`
+# covers `encoding` and `errors`.
 positional = open(root / 'hello.txt', 'r', -1, 'utf-8', None, None, True, None)
 assert positional.read() == 'hello world\n'
 positional.close()
@@ -115,8 +114,6 @@ kw_closefd.close()
 if is_monty:
     for kwarg_name, kwarg_value in (
         ('buffering', 0),
-        ('encoding', 'latin-1'),
-        ('errors', 'strict'),
         ('closefd', False),
     ):
         try:
@@ -609,7 +606,7 @@ kw_mode = (root / 'path_open_text.txt').open(mode='r')
 assert kw_mode.read() == 'hello via Path.open\n'
 kw_mode.close()
 
-# `encoding='utf-8'` accepted as the documented no-op (Monty always uses UTF-8).
+# `encoding='utf-8'` is the default encoding.
 enc = (root / 'path_open_text.txt').open('r', encoding='utf-8')
 assert enc.read() == 'hello via Path.open\n'
 enc.close()
