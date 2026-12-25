@@ -430,7 +430,7 @@ impl<E: TableEntry> PyHashTable<E> {
     /// Moves the entry at `slot` before all others, renumbering every slot.
     ///
     /// Reuses the slot it vacates, so it allocates nothing.
-    pub(crate) fn move_to_front(&mut self, slot: Slot) {
+    pub(crate) fn move_to_front(&mut self, slot: &Slot) {
         let entry = self.tombstone_at(slot.0);
         self.entries.retain(E::is_live);
         self.entries.insert(0, entry);

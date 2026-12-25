@@ -10,7 +10,9 @@ def err(func, *args, **kwargs):
 
 
 # === calcsize: native alignment and standard sizes ===
-sizes = [struct.calcsize(fmt) for fmt in ('', 'bq', 'qb', '=bq', '<bq', 'lL', '<lL', 'nNP', '3s2x', '10p', 'bi0q', 'h 2h')]
+sizes = [
+    struct.calcsize(fmt) for fmt in ('', 'bq', 'qb', '=bq', '<bq', 'lL', '<lL', 'nNP', '3s2x', '10p', 'bi0q', 'h 2h')
+]
 assert sizes == [0, 16, 9, 9, 9, 16, 8, 24, 5, 10, 8, 6]
 
 # === pack and unpack round trips ===

@@ -1855,7 +1855,7 @@ impl Dict {
             let entry = self.table.remove(slot);
             self.table.push(entry);
         } else {
-            self.table.move_to_front(slot);
+            self.table.move_to_front(&slot);
         }
         if let Some(DictSpecial::Ordered(reorders)) = self.kind.0.as_deref_mut() {
             *reorders += 1;

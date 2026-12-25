@@ -1858,7 +1858,10 @@ fn large_allocations_are_rejected_before_the_hard_limit() {
         ),
         // `struct` preflights the packed size, and one heap object for each unpacked `bytes`.
         ("import struct\nstruct.pack('2000000x')", 2_046_708),
-        ("import struct\nd = b'x' * 20_000\nstruct.unpack('20000c', d)", 2_655_202),
+        (
+            "import struct\nd = b'x' * 20_000\nstruct.unpack('20000c', d)",
+            2_655_202,
+        ),
         // `open()` copies its codec names.
         ("e = 'x' * 400_000\nopen('/f', encoding=e)", 1_245_137),
         // Bulk container clones: `+=` preflights the temp clone plus the target
